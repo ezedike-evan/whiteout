@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d1124" />
+    <title>WHITEOUT</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: #0d1124; overflow: hidden; }
+      #app { position: fixed; inset: 0; display: grid; place-items: center; }
+      /* 16:9 box, sized by src/core/fit.ts. The canvas fills it; the overlay is a 1280x720 layer scaled to it. */
+      #stage { position: relative; overflow: hidden; background: #0d1124; width: 1280px; height: 720px; }
+      #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+      #ui { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage">
+        <canvas id="view" tabindex="0"></canvas>
+        <div id="ui"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

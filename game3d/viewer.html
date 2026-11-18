@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>WHITEOUT model viewer</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: #0d1124; overflow: hidden; }
+      #stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; overflow: hidden; }
+      #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #labels { position: absolute; inset: 0; pointer-events: none; }
+      .lbl { position: absolute; transform: translate(-50%, 0); font: 15px "Lilita One", system-ui, sans-serif; color: #f4f8ff;
+             -webkit-text-stroke: 4px #14182b; paint-order: stroke fill; white-space: nowrap; }
+      #info { position: absolute; left: 8px; top: 6px; font: 13px ui-monospace, monospace; color: #ffd166; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="labels"></div>
+      <div id="info"></div>
+    </div>
+    <script type="module" src="/src/viewer.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,862 @@
+/*
+  WHITEOUT overlay: HUD, title, pause menu, floating labels.
+
+  The layer is 1280x720 logical px (#ui, scaled to the stage by src/core/fit.ts). Every number here is
+  a logical px, and most of them are the numbers of the 2D game's HudScene.ts and TitleScene.ts.
+
+  Text. All text is Lilita One, snow with an ink outline, like the 2D game. Each outlined text is a
+  tiny <svg> (.wo-t) placed ON the 2D text's origin point: its left / top below are the 2D x / y, and
+  the origin classes say which point of the text that is (t-c / t-r: center / right; t-m / t-b:
+  middle / bottom; default left / top). It is SVG text because only there the outline gets round
+  joins, as on the 2D canvas; the stroke of HTML text draws spikes on sharp corners ("4", "k").
+  A 2D text of font size S and stroke T is a box (ascent + descent) * S + T high, with the baseline
+  T / 2 + ascent * S under its top; Lilita One measures ascent 0.9375, descent 0.2344.
+  The two texts that change on every hit (damage numbers and barks, the combo number) are HTML text
+  instead, outlined with a ring of 16 hard shadows (.wo-o): a new string is about three times
+  cheaper to lay out there than in SVG, and at their 2x size the ring looks the same as a stroke.
+
+  Cost. Whatever moves every frame is its own compositor layer (will-change) and only ever changes
+  transform or opacity. Everything else is painted once, in small layers (.wo-group): the browser
+  never blends a screen-sized HUD picture over the game.
+
+  Sharpness. A will-change layer is drawn once and then scaled as a picture. Parts that pop or pulse
+  (world labels, the combo number, threat arrows, the reticle) are therefore laid out at 2x and
+  shown at scale 0.5, so they stay sharp at their largest size and in a big window.
+*/
+
+.wo {
+  /* Palette. index.ts overwrites these from src/config.ts, the single source. */
+  --ink: #14182b;
+  --night: #0d1124;
+  --snow: #f4f8ff;
+  --gold: #ffd166;
+  --ember: #ff7a3d;
+  --danger: #ff4d5e;
+  --ice: #bfe6ff;
+  /* HudScene literals: bar track, and the toss badge while it cools down. */
+  --track: #2a3356;
+  --idle: #3a4568;
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+  font-family: "Lilita One", system-ui, sans-serif;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--snow);
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+}
+.wo *,
+.wo *::before,
+.wo *::after {
+  box-sizing: border-box;
+}
+.wo svg {
+  display: block;
+  overflow: visible;
+}
+/* A box that holds one drawing (head icon, focus wedge). */
+.wo-art > svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Outlined text (see "Text" above). Each text sets --fs (font size) and --st (stroke). */
+.wo-t {
+  /* where the first baseline sits, measured from the origin point: left / top by default */
+  --ax: calc(var(--st) / 2);
+  --ay: calc(var(--st) / 2 + var(--fs) * 0.9375);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  transform-origin: 0 0;
+  font-size: var(--fs);
+  white-space: pre;
+  fill: currentColor;
+  stroke: var(--ink);
+  stroke-width: var(--st);
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.wo-t > text {
+  transform: translate(var(--ax), var(--ay));
+}
+.wo-t.t-c {
+  --ax: 0px;
+  text-anchor: middle;
+}
+.wo-t.t-r {
+  --ax: calc(var(--st) / -2);
+  text-anchor: end;
+}
+.wo-t.t-m {
+  --ay: calc(var(--fs) * 0.3516);
+}
+.wo-t.t-b {
+  --ay: calc(var(--st) / -2 - var(--fs) * 0.2344);
+}
+/* A text that moves or scales (dom.ts, popLabel): this plain box sits on the origin point and takes
+   the transform; the text inside inherits --fs, --st and the color from it. */
+.wo-pop {
+  position: absolute;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  contain: layout size style;
+}
+.wo-pop > svg {
+  left: 0;
+  top: 0;
+}
+
+/* "Hot" outline for HTML text that changes many times a second: 16 hard shadows on a circle of
+   radius --r (half the stroke), which is the same shape as a stroke with round joins. */
+.wo-o {
+  text-shadow:
+    var(--r) 0 0 var(--ink),
+    calc(var(--r) * 0.9239) calc(var(--r) * 0.3827) 0 var(--ink),
+    calc(var(--r) * 0.7071) calc(var(--r) * 0.7071) 0 var(--ink),
+    calc(var(--r) * 0.3827) calc(var(--r) * 0.9239) 0 var(--ink),
+    0 var(--r) 0 var(--ink),
+    calc(var(--r) * -0.3827) calc(var(--r) * 0.9239) 0 var(--ink),
+    calc(var(--r) * -0.7071) calc(var(--r) * 0.7071) 0 var(--ink),
+    calc(var(--r) * -0.9239) calc(var(--r) * 0.3827) 0 var(--ink),
+    calc(var(--r) * -1) 0 0 var(--ink),
+    calc(var(--r) * -0.9239) calc(var(--r) * -0.3827) 0 var(--ink),
+    calc(var(--r) * -0.7071) calc(var(--r) * -0.7071) 0 var(--ink),
+    calc(var(--r) * -0.3827) calc(var(--r) * -0.9239) 0 var(--ink),
+    0 calc(var(--r) * -1) 0 var(--ink),
+    calc(var(--r) * 0.3827) calc(var(--r) * -0.9239) 0 var(--ink),
+    calc(var(--r) * 0.7071) calc(var(--r) * -0.7071) 0 var(--ink),
+    calc(var(--r) * 0.9239) calc(var(--r) * -0.3827) 0 var(--ink);
+}
+
+.wo-hud,
+.wo-layer,
+.wo-labels {
+  position: absolute;
+  inset: 0;
+}
+/* A corner of the HUD as one compositor layer, no bigger than what is drawn in it. Without this the
+   browser merges all still HUD parts into a single screen-sized picture and blends that every frame. */
+.wo-group {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+/* ------------------------------------------------------------------ red flash (hurt, low HP) */
+.wo-flash {
+  position: absolute;
+  inset: 0;
+  background: var(--danger);
+  will-change: opacity;
+}
+
+/* ------------------------------------------------------------------ bars */
+/* HudScene.bar(): ink backing 4 px around a dark track; fills are pills that slide inside the track. */
+.wo-bar {
+  position: absolute;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+.wo-bar-track {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+.wo-bar-fill,
+.wo-bar-trail {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  transform: translateX(-101%);
+  will-change: transform;
+}
+.wo-bar-trail {
+  background: var(--ember);
+}
+.wo-bar-fill {
+  background: var(--snow);
+}
+
+/* ------------------------------------------------------------------ Lofi panel */
+.wo-hp {
+  left: 104px;
+  top: 48px;
+}
+.wo-hp.is-low .wo-bar-fill {
+  background: var(--danger);
+}
+.wo-ring {
+  position: absolute;
+  border: 5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--snow);
+}
+/* circle (58, 58) r 40 with a 5 px ink ring */
+.wo-ring-lofi {
+  left: 15.5px;
+  top: 15.5px;
+  width: 85px;
+  height: 85px;
+}
+/* lofi_head (92 x 78) at (58, 62), scale 0.78 */
+.wo-head-lofi {
+  position: absolute;
+  left: 22.12px;
+  top: 31.58px;
+  width: 71.76px;
+  height: 60.84px;
+}
+.wo-name-lofi {
+  --fs: 26px;
+  --st: 6px;
+  left: 108px;
+  top: 20px;
+}
+.wo-hpnum {
+  --fs: 18px;
+  --st: 5px;
+  left: 376px;
+  top: 54px;
+}
+
+/* ------------------------------------------------------------------ Cub panel */
+.wo-cubhp {
+  left: 88px;
+  top: 140px;
+}
+.wo-cubhp .wo-bar-fill {
+  background: var(--ice);
+}
+/* circle (52, 140) r 28 with a 4 px ink ring */
+.wo-ring-cub {
+  left: 22px;
+  top: 110px;
+  width: 60px;
+  height: 60px;
+  border-width: 4px;
+}
+/* cub_head (72 x 64) at (52, 142), scale 0.62 */
+.wo-head-cub {
+  position: absolute;
+  left: 29.68px;
+  top: 122.16px;
+  width: 44.64px;
+  height: 39.68px;
+}
+.wo-name-cub {
+  --fs: 20px;
+  --st: 6px;
+  left: 92px;
+  top: 116px;
+}
+.wo-order {
+  --fs: 18px;
+  --st: 5px;
+  left: 146px;
+  top: 117px;
+  color: var(--gold);
+}
+.wo-order.is-down {
+  color: var(--danger);
+}
+
+/* Toss cooldown badge at (318, 142): fill r 17, ink ring to r 22, gold arc on the ring while cooling. */
+.wo-toss {
+  position: absolute;
+  left: 296px;
+  top: 120px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.wo-toss-fill {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--idle);
+}
+.wo-toss.is-ready .wo-toss-fill {
+  background: var(--gold);
+}
+/* The arc is two half rings that swing clockwise into two half clips: transforms only. */
+.wo-toss-half {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  height: 44px;
+  overflow: hidden;
+}
+.wo-toss-r {
+  left: 22px;
+}
+.wo-toss-l {
+  left: 0;
+}
+.wo-toss-half > i {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  height: 44px;
+  border: 5px solid var(--gold);
+  will-change: transform;
+}
+.wo-toss-r > i {
+  left: -22px;
+  border-right: 0;
+  border-radius: 22px 0 0 22px;
+  transform-origin: 100% 50%;
+}
+.wo-toss-l > i {
+  left: 22px;
+  border-left: 0;
+  border-radius: 0 22px 22px 0;
+  transform-origin: 0 50%;
+}
+/* key label: 15 px, no outline, centered on (318, 141) */
+.wo-toss-key {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 12.2px;
+  font-size: 15px;
+  line-height: 17.58px;
+  text-align: center;
+}
+.wo-toss.is-ready .wo-toss-key {
+  color: var(--ink);
+  animation: wo-key 377ms cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+}
+/* 2D: scale 1 + 0.08 * sin(t / 120 ms). A real animation, so the compositor moves it. */
+@keyframes wo-key {
+  from {
+    transform: scale(0.92);
+  }
+  to {
+    transform: scale(1.08);
+  }
+}
+
+/* ------------------------------------------------------------------ wave, enemies left, combo */
+.wo-wave {
+  --fs: 30px;
+  --st: 6px;
+  left: 1252px;
+  top: 20px;
+}
+.wo-left {
+  --fs: 18px;
+  --st: 5px;
+  left: 1252px;
+  top: 58px;
+  color: var(--ice);
+}
+/* combo number: 64 px, stroke 9, right edge at x 1240, centered on y 250; drawn at 2x (hud.ts scales it by 0.5) */
+.wo-combo-n {
+  left: 1240px;
+  top: 250px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  color: var(--gold);
+  will-change: transform, opacity;
+}
+.wo-combo-n > span {
+  --r: 9px;
+  flex: none;
+  padding: 0 var(--r);
+  white-space: pre;
+  font-size: 128px;
+  line-height: calc(1.171875em + var(--r) * 2);
+}
+.wo-combo-l {
+  --fs: 22px;
+  --st: 6px;
+  left: 1240px;
+  top: 296px;
+  will-change: opacity;
+}
+
+/* ------------------------------------------------------------------ controls hint, click to look */
+.wo-hint {
+  --fs: 17px;
+  --st: 5px;
+  left: 640px;
+  top: 694px;
+  will-change: opacity;
+}
+/* paused with the boss panel on screen: just under the BREAK meter */
+.wo-hint.is-low {
+  top: 708px;
+}
+.wo-click {
+  --fs: 20px;
+  --st: 6px;
+  left: 640px;
+  top: 540px;
+  color: var(--gold);
+  animation: wo-breathe 900ms ease-in-out infinite alternate;
+}
+@keyframes wo-breathe {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ boss panel */
+/* A zero-size box at the screen origin: its layer is only as big as the panel drawn in it. */
+.wo-boss {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  will-change: transform, opacity;
+}
+.wo-bosshp {
+  left: 336px;
+  top: 624px;
+}
+.wo-bosshp .wo-bar-fill {
+  background: var(--danger);
+}
+.wo-boss.is-broken .wo-bosshp .wo-bar-fill {
+  background: var(--gold);
+}
+/* phase notches: 4 px ink lines from y 626 to 652 (left is set from TUNE.boss.phase2 / phase3) */
+.wo-notch {
+  position: absolute;
+  top: 626px;
+  width: 4px;
+  height: 26px;
+  margin-left: -2px;
+  background: var(--ink);
+}
+.wo-break {
+  left: 400px;
+  top: 662px;
+}
+.wo-break .wo-bar-fill {
+  background: var(--gold);
+}
+.wo-boss.is-broken .wo-break .wo-bar-fill {
+  background: var(--snow);
+}
+.wo-break-glow {
+  position: absolute;
+  inset: 0;
+  background: var(--gold);
+  will-change: opacity;
+}
+.wo-boss-name {
+  --fs: 30px;
+  --st: 8px;
+  left: 640px;
+  top: 620px;
+}
+.wo-boss.is-broken .wo-boss-name {
+  color: var(--gold);
+}
+.wo-break-l {
+  --fs: 16px;
+  --st: 5px;
+  left: 340px;
+  top: 671px;
+  color: var(--gold);
+}
+
+/* ------------------------------------------------------------------ 3D extras */
+/* A zero-size point moved with a transform; its art is centered on it and drawn at 2x. */
+.wo-anchor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  contain: layout size style;
+  will-change: transform, opacity;
+}
+.wo-anchor > svg {
+  position: absolute;
+}
+/* threat chevron: 40 art units shown 46 px wide (the chevron itself is about 30 x 37) */
+.wo-threat > svg {
+  left: -46px;
+  top: -46px;
+  width: 92px;
+  height: 92px;
+}
+/* lock-on reticle: 72 units, the ring is 66 across */
+.wo-lock > svg {
+  left: -72px;
+  top: -72px;
+  width: 144px;
+  height: 144px;
+}
+/* first-person crosshair: a 6 px snow dot with a 2 px ink ring, on the screen center */
+.wo-cross {
+  position: absolute;
+  left: 635px;
+  top: 355px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--snow);
+}
+
+/* ------------------------------------------------------------------ world labels (2x, see "Sharpness") */
+/* labels.ts sets font size, outline radius (--r) and color on each one. */
+/* damage number: 28 px (40 big), stroke 7, centered on its point */
+.wo-lab {
+  left: 0;
+  top: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  will-change: transform, opacity;
+}
+.wo-lab > span {
+  flex: none;
+  padding: 0 var(--r);
+  white-space: pre;
+  line-height: calc(1.171875em + var(--r) * 2);
+}
+/* floating line: 22 px by default, stroke 6, at most 380 px wide, centered, sitting on top of its point */
+.wo-lab.is-say {
+  align-items: flex-end;
+}
+.wo-lab.is-say > span {
+  width: max-content;
+  max-width: calc(760px + var(--r) * 2);
+  white-space: normal;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ banner, toast, perf */
+.wo-banner-t {
+  --fs: 84px;
+  --st: 12px;
+  left: 640px;
+  top: 259.2px;
+  will-change: transform, opacity;
+}
+.wo-banner-t.is-danger {
+  color: var(--danger);
+}
+.wo-banner-s {
+  --fs: 26px;
+  --st: 7px;
+  left: 640px;
+  top: 329.2px;
+  color: var(--gold);
+  will-change: opacity;
+}
+.wo-toast {
+  --fs: 22px;
+  --st: 6px;
+  left: 640px;
+  top: 24px;
+  color: var(--gold);
+  will-change: opacity;
+}
+.wo-perf {
+  position: absolute;
+  left: 640px;
+  top: 4px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: rgba(13, 17, 36, 0.66);
+  color: var(--gold);
+  font: 12px/16px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  white-space: pre;
+  transform: translateX(-50%);
+}
+
+/* ------------------------------------------------------------------ title screen */
+.wo-title {
+  position: absolute;
+  inset: 0;
+}
+/* A soft night shade behind the text only; the right half of the picture stays untouched. */
+.wo-title-shade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 800px;
+  height: 720px;
+  background: linear-gradient(90deg, rgba(13, 17, 36, 0.5), rgba(13, 17, 36, 0.32) 45%, rgba(13, 17, 36, 0));
+}
+.wo-logo {
+  --fs: 120px;
+  --st: 16px;
+  left: 80px;
+  top: 172.8px;
+}
+.wo-tag {
+  --fs: 30px;
+  --st: 8px;
+  left: 86px;
+  top: 256.8px;
+  color: var(--gold);
+}
+/* two lines, 37.78 px apart (the 2D line height plus 6 px of line spacing) */
+.wo-blurb {
+  --fs: 22px;
+  --st: 6px;
+  left: 86px;
+  color: var(--ice);
+}
+.wo-blurb-1 {
+  top: 322.8px;
+}
+.wo-blurb-2 {
+  top: 360.58px;
+}
+.wo-prompt {
+  --fs: 34px;
+  --st: 9px;
+  left: 86px;
+  top: 561.6px;
+  will-change: opacity;
+}
+.wo-best {
+  --fs: 18px;
+  --st: 5px;
+  left: 86px;
+  top: 605.6px;
+  color: var(--ice);
+}
+
+/* ------------------------------------------------------------------ pause menu */
+.wo-pause {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}
+.wo-dim {
+  position: absolute;
+  inset: 0;
+  background: var(--night);
+  opacity: 0.72;
+  will-change: opacity;
+}
+.wo-pause-t {
+  --fs: 72px;
+  --st: 10px;
+  left: 640px;
+  top: 108px;
+}
+.wo-pause-s {
+  --fs: 22px;
+  --st: 6px;
+  left: 640px;
+  top: 168px;
+  color: var(--gold);
+}
+/* small headings of the two columns */
+.wo-head {
+  --fs: 15px;
+  --st: 5px;
+  color: var(--ice);
+  letter-spacing: 0.06em;
+}
+
+/* left column: a heading (34 px), three rows, Resume */
+.wo-menu {
+  position: absolute;
+  left: 110px;
+  top: 228px;
+  width: 500px;
+  padding-top: 34px;
+}
+.wo-menu > .wo-head {
+  left: 30px;
+  top: 17px;
+}
+.wo-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 50px;
+  margin-bottom: 10px;
+}
+.wo-row-mark {
+  position: absolute;
+  left: 2px;
+  top: 15px;
+  width: 18px;
+  height: 20px;
+  opacity: 0;
+}
+.wo-row.is-focus .wo-row-mark {
+  opacity: 1;
+  animation: wo-nudge 480ms ease-in-out infinite alternate;
+}
+@keyframes wo-nudge {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(5px);
+  }
+}
+.wo-row-l {
+  --fs: 20px;
+  --st: 6px;
+  left: 30px;
+  top: 25px;
+}
+.wo-row.is-focus .wo-row-l {
+  color: var(--gold);
+}
+.wo-val {
+  --fs: 20px;
+  --st: 6px;
+  left: 500px;
+  top: 25px;
+}
+
+/* slider: a 180 x 12 track in the bar style, with a round knob */
+.wo-slider {
+  position: relative;
+  width: 196px;
+  height: 36px;
+  margin-right: 58px;
+  cursor: pointer;
+  touch-action: none;
+}
+.wo-slider-bar {
+  left: 4px;
+  top: 8px;
+}
+.wo-slider-bar > .wo-bar-track {
+  width: 180px;
+  height: 12px;
+}
+.wo-knob {
+  position: absolute;
+  left: -5px;
+  top: 5px;
+  width: 26px;
+  height: 26px;
+  border: 4px solid var(--ink);
+  border-radius: 50%;
+  background: var(--snow);
+}
+.wo-row.is-focus .wo-slider .wo-bar-fill,
+.wo-row.is-focus .wo-knob {
+  background: var(--gold);
+}
+
+/* two-choice control */
+.wo-pair {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+.wo-pair-o {
+  min-width: 62px;
+  height: 30px;
+  padding: 0 15px;
+  border-radius: 999px;
+  background: var(--track);
+  font-size: 16px;
+  line-height: 30px;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wo-pair-o.is-on {
+  background: var(--snow);
+  color: var(--ink);
+}
+.wo-row.is-focus .wo-pair-o.is-on {
+  background: var(--gold);
+}
+.wo-pair-o:active {
+  transform: scale(0.96);
+}
+
+.wo-resume {
+  margin: 12px 0 0 26px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--ink);
+  cursor: pointer;
+}
+.wo-resume > span {
+  display: block;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--track);
+  font-size: 24px;
+  line-height: 44px;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.wo-resume.is-focus > span {
+  background: var(--gold);
+  color: var(--ink);
+}
+.wo-resume:active {
+  transform: scale(0.985);
+}
+
+/* right column: the controls list (action, gamepad, keyboard); pause.ts places every cell */
+.wo-keys {
+  position: absolute;
+  left: 690px;
+  top: 228px;
+}
+.wo-key {
+  --fs: 17px;
+  --st: 5px;
+  color: var(--ice);
+}
+/* The column of the device in use is lit: snow text under a gold heading. The other one steps back. */
+.wo-keys > .c-pad,
+.wo-keys > .c-kbm {
+  opacity: 0.6;
+}
+.wo-keys:not(.is-pad) > .c-kbm,
+.wo-keys.is-pad > .c-pad {
+  color: var(--snow);
+  opacity: 1;
+}
+.wo-keys:not(.is-pad) > .wo-head.c-kbm,
+.wo-keys.is-pad > .wo-head.c-pad {
+  color: var(--gold);
+}
+
+/* ------------------------------------------------------------------ housekeeping */
+/* The player asked the system for less motion: the idle loops stop. Hit feedback stays. */
+@media (prefers-reduced-motion: reduce) {
+  .wo-toss.is-ready .wo-toss-key,
+  .wo-click,
+  .wo-row.is-focus .wo-row-mark {
+    animation: none;
+  }
+}
+
+/* Two frames after a window resize: drop every layer so it is drawn again at the new scale (index.ts). */
+.wo.is-flat,
+.wo.is-flat * {
+  will-change: auto !important;
+}
