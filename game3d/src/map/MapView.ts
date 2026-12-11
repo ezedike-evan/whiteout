@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { fitStage } from "../core/fit";
 import { angleDiff, clamp } from "../core/math";
 import { createStage, type Stage } from "../render/stage";
+import { CONVOY, Convoy } from "../sim/Convoy";
 import { Truck, TRUCK, type TruckEnv, type TruckInput } from "../sim/Truck";
 import { createSky } from "../world/level-sky";
 import { createWeather } from "../world/level-weather";
@@ -44,8 +45,15 @@ export class MapView {
   /** What the keys do: drive the truck, or fly the camera. */
   private control: "drive" | "fly" = "drive";
   private mode: "fly" | "walk" = "fly";
-  readonly truck = new Truck();
-  private truckView: TruckView = createTruckView();
+  /** The player's truck and the trucks behind it, one more for every ten soldiers. */
+  readonly convoy = new Convoy();
+  /** The lead truck (the one you drive). */
+  readonly truck = this.convoy.lead;
+  /** One drawn model per truck, with its own body lean. */
+  private rigs: { view: TruckView; y: number; pitch: number; roll: number; spin: number }[] = [];
+  private get truckView(): TruckView {
+    return this.rigs[0].view;
+  }
   private env: TruckEnv;
   private acc = 0;
   /** 0 chase, 1 cab, 2 overview. */
@@ -58,7 +66,6 @@ export class MapView {
   private camPos = new THREE.Vector3();
   private snapCam = true;
   private fov = 66;
-  private body = { y: 0, pitch: 0, roll: 0, spin: 0 };
   private pad = { camHeld: false };
   private pos = new THREE.Vector3(0, 30, 70);
   private yaw = 0;
@@ -88,7 +95,7 @@ export class MapView {
     scene.background = new THREE.Color(HAZE);
     this.terrain = new Terrain(Number(q.get("seed") ?? 7) | 0);
     this.sky.mesh.renderOrder = 3;
-    scene.add(this.terrain.group, this.sky.mesh, this.weather.snow, this.truckView.root);
+    scene.add(this.terrain.group, this.sky.mesh, this.weather.snow);
     this.env = {
       heightAt: (x, z) => this.terrain.heightAt(x, z),
       gripAt: (x, z) => this.terrain.gripAt(x, z),
@@ -96,7 +103,8 @@ export class MapView {
       obstacles: (x, z, r, out) => this.terrain.solidsNear(x, z, r, out),
     };
     this.control = q.has("fly") ? "fly" : "drive";
-    this.truck.reset(0, 24, 0);
+    this.convoy.reset(0, 24, 0, Math.max(0, Number(q.get("soldiers") ?? 30) | 0));
+    this.syncRigs();
 
     this.findPlaces();
     this.overlay = document.createElement("div");
@@ -163,7 +171,8 @@ export class MapView {
     if (this.control === "drive") {
       // Put the truck there instead, with the same heading, and let the camera catch up at once.
       const d = p.drive ?? { x: p.x, z: p.z, yaw: this.yaw };
-      this.truck.reset(d.x, d.z, d.yaw);
+      this.convoy.reset(d.x, d.z, d.yaw);
+      this.syncRigs();
       this.snapCam = true;
     }
   }
@@ -174,10 +183,12 @@ export class MapView {
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
-      if (e.code === "KeyV") this.toggleControl();
+      if (e.code === "Minus" || e.code === "Equal") this.setSoldiers(this.convoy.soldiers + (e.code === "Equal" ? 1 : -1) * (e.shiftKey ? 1 : CONVOY.perTruck));
+      else if (e.code === "KeyV") this.toggleControl();
       else if (e.code === "KeyC" && this.control === "drive") this.camMode = (this.camMode + 1) % 3;
       else if (e.code === "KeyR" && this.control === "drive") {
-        this.truck.reset(0, 24, 0);
+        this.convoy.reset(0, 24, 0);
+        this.syncRigs();
         this.snapCam = true;
       } else if (e.code === "KeyF" && this.control === "fly") this.mode = this.mode === "fly" ? "walk" : "fly";
       else if (e.code === "KeyP") this.setOverlay(!this.showOverlay);
@@ -291,39 +302,69 @@ export class MapView {
     this.acc = Math.min(this.acc + dt, 0.25);
     const inp = this.readDriveInput();
     while (this.acc >= STEP) {
-      this.truck.step(STEP, inp, this.env);
+      this.convoy.step(STEP, inp, this.env);
       this.acc -= STEP;
     }
   }
 
-  /** Put the truck model where the sim says, resting on the ground at each wheel, leaning with its weight. */
-  private poseTruck(dt: number) {
-    const tr = this.truck;
-    const s = tr.s;
-    const v = this.truckView;
-    const b = this.body;
-    const { fx, fz, rx, rz } = tr.dirs();
-    const h: number[] = [];
-    for (const [lx, lz] of WHEEL_POS) h.push(this.terrain.heightAt(s.x + rx * lx - fx * lz, s.z + rz * lx - fz * lz));
-    const front = (h[0] + h[1]) / 2;
-    const rear = (h[2] + h[3]) / 2;
-    const left = (h[0] + h[2]) / 2;
-    const right = (h[1] + h[3]) / 2;
-    const k = Math.min(1, dt * 8);
-    // The ground's slope under the wheels, then the weight shift: nose dives under braking, leans out in a turn.
-    const pitch = Math.atan2(front - rear, TRUCK.wheelbase) + clamp(tr.accelLong * 0.011, -0.07, 0.07);
-    const roll = Math.atan2(right - left, TRUCK.track) - clamp(tr.accelLat * 0.011, -0.08, 0.08);
-    b.y += ((front + rear) / 2 - b.y) * Math.min(1, dt * 14);
-    b.pitch += (pitch - b.pitch) * k;
-    b.roll += (roll - b.roll) * k;
-    b.spin -= (tr.forwardSpeed / WHEEL.radius) * dt;
-    v.root.position.set(s.x, b.y, s.z);
-    v.root.rotation.set(b.pitch, s.yaw, b.roll);
-    v.steerPivots.forEach((p, i) => {
-      if (i < 2) p.rotation.y = -s.steerAngle;
+  /** Make one drawn model per truck in the convoy (added to or taken from the scene as the soldier count changes). */
+  private syncRigs() {
+    const scene = this.stage.scene;
+    const want = this.convoy.trucks;
+    while (this.rigs.length < want) {
+      const view = createTruckView();
+      scene.add(view.root);
+      this.rigs.push({ view, y: 0, pitch: 0, roll: 0, spin: 0 });
+    }
+    while (this.rigs.length > want) this.rigs.pop()!.view.root.removeFromParent();
+    // New trucks start flat on the ground where they are.
+    this.convoy.all().forEach((tr, i) => {
+      const r = this.rigs[i];
+      if (r.y === 0 && r.pitch === 0) r.y = this.terrain.heightAt(tr.s.x, tr.s.z);
     });
-    v.spinners.forEach((sp) => (sp.rotation.x = b.spin));
-    v.cab.visible = !(this.control === "drive" && this.camMode === 1);
+  }
+
+  /** Change how many soldiers are on patrol: one truck for every ten. */
+  setSoldiers(n: number) {
+    this.convoy.setSoldiers(Math.max(0, n));
+    this.syncRigs();
+  }
+
+  /** Put every truck model where the sim says, resting on the ground at each wheel, leaning with its weight. */
+  private poseTruck(dt: number) {
+    const k = Math.min(1, dt * 8);
+    const cam = this.camera.position;
+    this.convoy.all().forEach((tr, idx) => {
+      const rig = this.rigs[idx];
+      const v = rig.view;
+      const s = tr.s;
+      const { fx, fz, rx, rz } = tr.dirs();
+      // Far away: the cheap model, no wheel work.
+      const near = (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2 < 55 * 55;
+      v.setNear(near);
+      const h: number[] = [];
+      for (const [lx, lz] of WHEEL_POS) h.push(this.terrain.heightAt(s.x + rx * lx - fx * lz, s.z + rz * lx - fz * lz));
+      const front = (h[0] + h[1]) / 2;
+      const rear = (h[2] + h[3]) / 2;
+      const left = (h[0] + h[2]) / 2;
+      const right = (h[1] + h[3]) / 2;
+      // The ground's slope under the wheels, then the weight shift: nose dives under braking, leans out in a turn.
+      const pitch = Math.atan2(front - rear, TRUCK.wheelbase) + clamp(tr.accelLong * 0.011, -0.07, 0.07);
+      const roll = Math.atan2(right - left, TRUCK.track) - clamp(tr.accelLat * 0.011, -0.08, 0.08);
+      rig.y += ((front + rear) / 2 - rig.y) * Math.min(1, dt * 14);
+      rig.pitch += (pitch - rig.pitch) * k;
+      rig.roll += (roll - rig.roll) * k;
+      rig.spin -= (tr.forwardSpeed / WHEEL.radius) * dt;
+      v.root.position.set(s.x, rig.y, s.z);
+      v.root.rotation.set(rig.pitch, s.yaw, rig.roll);
+      if (near) {
+        v.steerPivots.forEach((p, i) => {
+          if (i < 2) p.rotation.y = -s.steerAngle;
+        });
+        v.spinners.forEach((sp) => (sp.rotation.x = rig.spin));
+        v.cab.visible = !(idx === 0 && this.control === "drive" && this.camMode === 1);
+      }
+    });
   }
 
   /** Chase, cab and overview cameras. They follow with some lag, which is most of what makes the truck feel heavy. */
@@ -364,9 +405,11 @@ export class MapView {
     let want: THREE.Vector3;
     let aim: THREE.Vector3;
     if (this.camMode === 2) {
-      const H = 62 * this.zoom;
-      want = new THREE.Vector3(s.x + back.x * H * 0.5, ground + H, s.z + back.z * H * 0.5);
-      aim = new THREE.Vector3(s.x - back.x * 4, ground + 1, s.z - back.z * 4);
+      // Look at the middle of the convoy (not just the leader), from high enough to see all of it.
+      const half = Math.min(this.convoy.followers.length * CONVOY.gap * 0.5, 90);
+      const H = (62 + this.convoy.followers.length * 5) * this.zoom;
+      aim = new THREE.Vector3(s.x + back.x * (half - 4), ground + 1, s.z + back.z * (half - 4));
+      want = new THREE.Vector3(aim.x + back.x * H * 0.5, ground + H, aim.z + back.z * H * 0.5);
     } else {
       const dist = (9.6 + speed * 0.17) * this.zoom;
       const height = (3.5 + speed * 0.05 + this.pitchOff * 8) * Math.sqrt(this.zoom);
@@ -467,7 +510,7 @@ export class MapView {
     this.overlay.className = "mp";
     this.panel.className = "panel";
     this.hint.className = "hint";
-    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · R reset · V fly · 1-5 places · P hide";
+    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · -/= soldiers · R reset · V fly · 1-5 places · P hide";
     const wrap = document.createElement("div");
     wrap.className = "mini";
     this.mini.width = 176;
@@ -525,7 +568,7 @@ export class MapView {
       `${t.biomeAt(p.x, p.z)} · ground ${t.heightAt(p.x, p.z).toFixed(0)} m\n` +
       (this.control === "drive"
         ? `truck ${(Math.abs(this.truck.forwardSpeed) * 3.6).toFixed(0)} km/h${this.truck.forwardSpeed < -0.5 ? " R" : ""}  grip ${(this.truck.grip * 100).toFixed(0)}%  slide ${this.truck.slideSpeed.toFixed(1)}\n` +
-          `camera ${["chase", "cab", "overview"][this.camMode]}  x${this.zoom.toFixed(1)}`
+          `soldiers ${this.convoy.soldiers} (- / = to change) · ${this.convoy.trucks} truck${this.convoy.trucks === 1 ? "" : "s"}  camera ${["chase", "cab", "overview"][this.camMode]}`
         : `${this.mode} · speed ${this.speed.toFixed(0)} m/s`);
     const k = this.mini.parentElement!.clientWidth || 176;
     this.miniDot.style.left = `${((p.x / MAP.size + 0.5) * k).toFixed(1)}px`;
@@ -556,6 +599,8 @@ export class MapView {
       timing: this.terrain.timing,
       pos: this.control === "drive" ? { x: this.truck.s.x, y: this.truckView.root.position.y, z: this.truck.s.z } : { x: this.pos.x, y: this.pos.y, z: this.pos.z },
       control: this.control,
+      soldiers: this.convoy.soldiers,
+      trucks: this.convoy.trucks,
       cam: this.camMode,
       truck: { speed: this.truck.forwardSpeed, slide: this.truck.slideSpeed, yaw: this.truck.s.yaw, grip: this.truck.grip, hit: this.truck.hit, t: this.truck.s.t },
       mode: this.mode,
@@ -607,6 +652,73 @@ export class MapView {
     }
     const s = tr.s;
     return { x: s.x, z: s.z, yaw: s.yaw, speed: tr.forwardSpeed, slide: tr.slideSpeed, yawRate: s.yawRate, hit, top, path, dx: s.x - x0, dz: s.z - z0, t: s.t };
+  }
+
+  /**
+   * Test hook: drive a fresh convoy for `seconds` without drawing, and report how well the followers kept their places.
+   * Measured after `warmup` seconds: the worst distance from a slot, the worst distance from the leader's path, and the
+   * closest two neighbours came after `settle` seconds (centre to centre; the start can have trucks pushed out of trees).
+   */
+  simulateConvoy(
+    o: { soldiers: number; x?: number; z?: number; yawDeg?: number; speed?: number; warmup?: number; settle?: number; env?: "map" | { grip?: number } },
+    input: (t: number, tr: Truck) => TruckInput,
+    seconds: number,
+  ) {
+    const e = o.env ?? "map";
+    const env: TruckEnv =
+      e === "map" ? this.env : { heightAt: () => 0, gripAt: () => e.grip ?? 0.55, limit: 1e6, obstacles: () => {} };
+    const cv = new Convoy();
+    cv.reset(o.x ?? 0, o.z ?? 0, ((o.yawDeg ?? 0) * Math.PI) / 180, o.soldiers, o.speed ?? 0);
+    const warm = o.warmup ?? 6;
+    let gap = 0;
+    let off = 0;
+    let minSep = Infinity;
+    let minAt = "";
+    let minCircle = Infinity;
+    const samples: string[] = [];
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      cv.step(1 / 60, input(cv.lead.s.t, cv.lead), env);
+      if (i % 120 === 0 && cv.followers.length) samples.push(`t${cv.lead.s.t.toFixed(0)} lead ${cv.lead.forwardSpeed.toFixed(1)} m/s; followers (gap error m / speed m/s / off path m): ` + cv.followers.map((f, k) => `${cv.gapError(k + 1).toFixed(0)}/${f.forwardSpeed.toFixed(0)}/${cv.crossTrack(k + 1).toFixed(0)}`).join("  "));
+      const all = cv.all();
+      if (cv.lead.s.t >= (o.settle ?? 0)) {
+        for (let k = 1; k < all.length; k++) {
+          const d = Math.hypot(all[k].s.x - all[k - 1].s.x, all[k].s.z - all[k - 1].s.z);
+          // The closest two collision circles of neighbouring trucks (they should never sink into each other).
+          for (const oa of TRUCK.circles) {
+            for (const ob of TRUCK.circles) {
+              const ax = all[k - 1].s.x - Math.sin(all[k - 1].s.yaw) * oa;
+              const az = all[k - 1].s.z - Math.cos(all[k - 1].s.yaw) * oa;
+              const bx = all[k].s.x - Math.sin(all[k].s.yaw) * ob;
+              const bz = all[k].s.z - Math.cos(all[k].s.yaw) * ob;
+              minCircle = Math.min(minCircle, Math.hypot(ax - bx, az - bz));
+            }
+          }
+          if (d < minSep) {
+            minSep = d;
+            minAt = `t${cv.lead.s.t.toFixed(1)} pair ${k - 1}-${k} at ${all[k].s.x.toFixed(0)},${all[k].s.z.toFixed(0)} speeds ${all[k - 1].forwardSpeed.toFixed(1)}/${all[k].forwardSpeed.toFixed(1)}`;
+          }
+        }
+      }
+      if (cv.lead.s.t > warm) {
+        for (let k = 1; k < all.length; k++) {
+          gap = Math.max(gap, Math.abs(cv.gapError(k)));
+          off = Math.max(off, cv.crossTrack(k));
+        }
+      }
+    }
+    const all = cv.all();
+    return {
+      trucks: all.length,
+      gap,
+      off,
+      minSep,
+      finite: all.every((t) => Number.isFinite(t.s.x) && Number.isFinite(t.s.z) && Number.isFinite(t.s.yaw)),
+      lastBehind: all.length > 1 ? Math.hypot(all[all.length - 1].s.x - cv.lead.s.x, all[all.length - 1].s.z - cv.lead.s.z) : 0,
+      state: JSON.stringify(all.map((t) => [t.s.x, t.s.z, t.s.yaw])),
+      samples,
+      minAt,
+      minCircle,
+    };
   }
 
   clean(on: boolean) {

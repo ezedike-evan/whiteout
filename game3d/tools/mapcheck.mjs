@@ -94,6 +94,30 @@ check(runA === runB, "the same inputs drive the same route, twice");
 const onMap = await sim(`const r = map.simulate({ x: 0, z: 24 }, (t) => ({ throttle: 1, steer: Math.sin(t * 0.5), handbrake: false }), 40); return { ok: Number.isFinite(r.x) && Number.isFinite(r.z) && Math.abs(r.x) <= 800 && Math.abs(r.z) <= 800, x: r.x, z: r.z };`);
 check(onMap.ok, "40 s on the real map stays finite and inside it", `ends at ${onMap.x.toFixed(0)}, ${onMap.z.toFixed(0)}`);
 
+// 4b. The convoy: one truck per ten soldiers, and the followers keep their places behind the leader.
+const counts = [];
+for (const n of [0, 1, 10, 11, 25, 30, 31, 400]) counts.push([n, await b.evalJs(`(map.setSoldiers(${n}), map.info().trucks)`)]);
+const want = [1, 1, 1, 2, 3, 3, 4, 30];
+check(counts.every(([, got], i) => got === want[i]), "one truck per ten soldiers (at least one, at most 30)", counts.map(([n, g]) => `${n}→${g}`).join(" "));
+await b.evalJs("map.setSoldiers(30)");
+const slalom = (steer, speed) => `(t, tr) => ({ throttle: tr.forwardSpeed < ${speed} ? 0.8 : 0.05, steer: ${steer} * Math.sin(t * 0.4), handbrake: false })`;
+const SLALOM = slalom(0.4, 11);
+const HARD = slalom(0.8, 12);
+const line = await sim(`return map.simulateConvoy({ soldiers: 40, warmup: 8, env: { grip: 0.55 } }, ${SLALOM}, 45);`);
+check(line.trucks === 4 && line.finite, "convoy of 40 soldiers is 4 trucks", `${line.trucks} trucks`);
+check(line.gap < 8, "followers stay within 8 m of their slot through S-curves", `worst ${line.gap.toFixed(1)} m`);
+check(line.off < 2.5, "followers follow the leader's path (within 2.5 m)", `worst ${line.off.toFixed(1)} m off`);
+check(line.minSep > 6.5, "trucks never run into each other", `closest ${line.minSep.toFixed(1)} m centre to centre`);
+const hard = await sim(`return map.simulateConvoy({ soldiers: 40, warmup: 8, env: { grip: 0.55 } }, ${HARD}, 50);`);
+check(hard.off < 4 && hard.minSep > 5.5, "a hard-driven leader stretches the convoy but nobody cuts corners or collides", `${hard.off.toFixed(1)} m off the path, gap up to ${hard.gap.toFixed(0)} m, closest ${hard.minSep.toFixed(1)} m`);
+const stopGo = await sim(`return map.simulateConvoy({ soldiers: 60, warmup: 99, env: { grip: 0.55 } }, (t) => ({ throttle: t < 14 ? 1 : -1, steer: 0, handbrake: false }), 30);`);
+check(stopGo.minSep > 5.5 && stopGo.finite, "a hard stop does not pile the convoy up", `closest ${stopGo.minSep.toFixed(1)} m`);
+const onTheMap = await sim(`return map.simulateConvoy({ soldiers: 40, z: 0, warmup: 99, settle: 6 }, (t, tr) => ({ throttle: tr.forwardSpeed < 10 ? 0.8 : 0.2, steer: 0.5 * Math.sin(t * 0.35), handbrake: false }), 60);`);
+check(onTheMap.finite && onTheMap.minCircle > 2.4, "4 trucks drive 60 s through the real map's trees; their bodies never sink into each other", `closest bodies ${onTheMap.minCircle.toFixed(2)} m apart (solid at 2.76)`);
+const c1 = await sim(`return map.simulateConvoy({ soldiers: 50, env: { grip: 0.55 } }, ${SLALOM}, 20).state;`);
+const c2 = await sim(`return map.simulateConvoy({ soldiers: 50, env: { grip: 0.55 } }, ${SLALOM}, 20).state;`);
+check(c1 === c2, "the same drive gives the same convoy, twice");
+
 // 5. The truck on the real map in the page: drive it with the keys and see it move.
 await b.goto(`${URL}/?map&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
@@ -141,6 +165,23 @@ for (const [name, js] of FRAMES_TOO ? spots : []) {
     requestAnimationFrame(f); })`);
   const fps = 1000 / r.avg;
   check(fps >= MIN_FPS, `${name}: frame cost`, `${r.avg} ms avg (${fps.toFixed(0)} fps), p95 ${r.p95} ms, ${r.calls} calls, ${(r.tris / 1000).toFixed(0)}k tris`);
+}
+
+// The biggest convoy, driving: the chase camera sees the leader and a few near trucks, the rest are cheap models.
+if (FRAMES_TOO) {
+  await b.goto(`${URL}/?map&noauto&clean&soldiers=300`);
+  await b.waitFor("window.map?.ready", 120000);
+  await press("keydown", "KeyW");
+  await drive(8);
+  const r = await b.evalJs(`new Promise((resolve) => {
+    const times = []; let last = performance.now(), calls = 0, tris = 0;
+    const f = (now) => { times.push(now - last); last = now; const i = map.stage.renderer.info.render; calls = Math.max(calls, i.calls); tris = Math.max(tris, i.triangles);
+      if (times.length < ${FRAMES}) return requestAnimationFrame(f);
+      times.shift(); const s = [...times].sort((a, b) => a - b); const avg = times.reduce((a, b) => a + b, 0) / times.length;
+      resolve({ avg: +avg.toFixed(2), p95: +s[Math.floor(s.length * 0.95)].toFixed(2), calls, tris }); };
+    requestAnimationFrame(f); })`);
+  await press("keyup", "KeyW");
+  check(1000 / r.avg >= MIN_FPS, "driving a 30-truck convoy: frame cost", `${r.avg} ms avg (${(1000 / r.avg).toFixed(0)} fps), p95 ${r.p95} ms, ${r.calls} calls, ${(r.tris / 1000).toFixed(0)}k tris`);
 }
 
 const errs = b.errors;

@@ -79,6 +79,7 @@ ringed by high peaks, with a flat plateau in the middle for the mansion. You dri
 | Handbrake (slide) | Space | A |
 | Camera: chase / cab / overview | C | Y |
 | Zoom, look around | Mouse wheel; click, then move the mouse | |
+| More / fewer soldiers (10 per truck, Shift for 1) | = / - | |
 | Put the truck back on the plateau | R | |
 | Free-fly camera instead (`?fly` starts in it) | V | |
 | Jump to a lake, peak, forest, the rim | 1-5 | |
@@ -86,10 +87,15 @@ ringed by high peaks, with a flat plateau in the middle for the mansion. You dri
 
 The truck is built to feel heavy: it takes about 9 seconds to reach 60 km/h, tops out near 75, steers slowly and understeers
 at speed, slides sideways (a lot on the ice of the frozen lakes, or with the handbrake), is pulled by hills, and stops dead
-against trees and boulders. `?seed=N` makes a different land, `?clean` hides the overlay.
+against trees and boulders.
+
+The convoy: one truck for every ten soldiers (`?soldiers=N`, default 30 = 3 trucks, up to 30 trucks). The trucks behind yours are real
+trucks with the same weight and grip, driven by an autopilot that follows your exact path and keeps its distance. If you drive
+flat out through tight bends the line stretches instead of cutting corners. `?seed=N` makes a different land, `?clean` hides the overlay.
 Check it all with `node tools/mapcheck.mjs` (the dev server must be running).
 
 ![Chase camera](docs/media/map/04-truck-chase.png)
+![A convoy of five trucks from above](docs/media/map/06-convoy.png)
 ![Ridges and a frozen lake](docs/media/map/03-ridges.png)
 
 Shortcuts: `?boss` jumps to the RIMEJAWs, `?wave=4` starts at the icefall wave, `?coop` opens on 2 players, `?fps` shows the frame rate.

@@ -1,6 +1,7 @@
 // The snow truck, built in code like every other model: chunky blue cab, a bed with crates, a gold plow, and
-// four big lugged wheels. The front faces -z at yaw 0. Draw calls: body, cab, plow and 4 wheels, each with its
-// ink outline (about 14 in all).
+// four big lugged wheels. The front faces -z at yaw 0. Up close a truck is 14 draw calls (body, cab, plow and
+// 4 wheels, each with its ink outline). Far away it is one merged mesh (2 draw calls), so a long convoy stays cheap.
+// All trucks share the same geometry and materials; a new truck only makes small groups that point at them.
 
 import * as THREE from "three";
 import { COLOR } from "../config";
@@ -104,33 +105,74 @@ export interface TruckView {
   root: THREE.Group;
   /** The cab, hidden in the first-person view. */
   cab: THREE.Group;
-  /** Wheel pivots in WHEEL_POS order. Set `rotation.y` to steer (front only) and the child's `rotation.x` to spin. */
+  /** Wheel pivots in WHEEL_POS order. Set `rotation.y` to steer (front only) and the spinner's `rotation.x` to roll. */
   steerPivots: THREE.Group[];
   spinners: THREE.Group[];
+  /** Switch between the detailed model (close) and the cheap merged one (far). */
+  setNear(on: boolean): void;
+}
+
+/** The shared pieces, built once. */
+interface Kit {
+  body: THREE.Group;
+  cab: THREE.Group;
+  plow: THREE.Group;
+  wheel: THREE.Group;
+  far: THREE.Group;
+}
+let kit: Kit | null = null;
+
+function getKit(): Kit {
+  if (kit) return kit;
+  // The far model: everything in one mesh, wheels frozen in place.
+  const farWheels: StaticPart[] = [];
+  for (const [x, z] of WHEEL_POS) {
+    farWheels.push({ geo: G.cyl(WHEEL.radius, WHEEL.radius, WHEEL.width, 10), color: TIRE, pos: [x, WHEEL.radius, z], rot: [0, 0, Math.PI / 2] });
+    farWheels.push({ geo: G.cyl(0.34, 0.34, WHEEL.width + 0.08, 6), color: 0xbfe6ff, pos: [x, WHEEL.radius, z], rot: [0, 0, Math.PI / 2], outline: false });
+  }
+  kit = {
+    body: staticMesh(bodyParts()),
+    cab: staticMesh(cabParts()),
+    plow: staticMesh(plowParts()),
+    wheel: staticMesh(wheelParts()),
+    far: staticMesh([...bodyParts(), ...cabParts(), ...plowParts(), ...farWheels]),
+  };
+  return kit;
 }
 
 export function createTruckView(): TruckView {
+  const k = getKit();
   const root = new THREE.Group();
   root.rotation.order = "YXZ";
-  root.add(staticMesh(bodyParts()));
-  const cab = staticMesh(cabParts());
-  root.add(cab);
-  root.add(staticMesh(plowParts()));
-
-  // Every wheel shares one geometry: build once, clone the meshes.
-  const proto = staticMesh(wheelParts());
+  const near = new THREE.Group();
+  const cab = k.cab.clone();
+  near.add(k.body.clone(), cab, k.plow.clone());
   const steerPivots: THREE.Group[] = [];
   const spinners: THREE.Group[] = [];
   for (const [x, z] of WHEEL_POS) {
     const pivot = new THREE.Group();
     pivot.position.set(x, WHEEL.radius, z);
     const spin = new THREE.Group();
-    const wheel = proto.clone();
-    spin.add(wheel);
+    spin.add(k.wheel.clone());
     pivot.add(spin);
-    root.add(pivot);
+    near.add(pivot);
     steerPivots.push(pivot);
     spinners.push(spin);
   }
-  return { root, cab, steerPivots, spinners };
+  const far = k.far.clone();
+  far.visible = false;
+  root.add(near, far);
+  let isNear = true;
+  return {
+    root,
+    cab,
+    steerPivots,
+    spinners,
+    setNear(on) {
+      if (on === isNear) return;
+      isNear = on;
+      near.visible = on;
+      far.visible = !on;
+    },
+  };
 }

@@ -18,7 +18,7 @@ export const MAP = {
   /** The flat plateau at the middle: level height and the radius where it starts to blend into the land. */
   plateauY: 2,
   plateauR: 40,
-  plateauBlend: 34,
+  plateauBlend: 80,
 } as const;
 
 const HALF = MAP.size / 2;
@@ -119,6 +119,11 @@ export class Terrain {
     const top = a[k] + (a[k + 1] - a[k]) * tx;
     const bot = a[k + NODES] + (a[k + NODES + 1] - a[k + NODES]) * tx;
     return top + (bot - top) * tz;
+  }
+
+  /** The convoy road: a strip south of the plateau kept clear of trees and rocks, where a long convoy lines up. */
+  private onRoad(x: number, z: number): boolean {
+    return Math.abs(x) < 15 && z > -12 && z < 360;
   }
 
   /** 0..1: how much of a frozen lake is here (1 = inside a lake). */
@@ -305,7 +310,7 @@ export class Terrain {
       const r = rnd();
       const sc = 0.8 + rnd() * 1.1;
       const yaw = rnd() * Math.PI * 2;
-      if (Math.hypot(x, z) < MAP.plateauR + 10) continue;
+      if (Math.hypot(x, z) < MAP.plateauR + 10 || this.onRoad(x, z)) continue;
       const forest = fbm(x / 95 + 3, z / 95 - 4, this.seed + 21, 3);
       if (r > smooth(0.47, 0.62, forest) * 0.9) continue;
       if (this.lakeAt(x, z) > 0.01) continue;
@@ -322,7 +327,7 @@ export class Terrain {
       const r = rnd();
       const sc = 0.7 + rnd() * rnd() * 3.4;
       const yaw = rnd() * Math.PI * 2;
-      if (Math.hypot(x, z) < MAP.plateauR + 4) continue;
+      if (Math.hypot(x, z) < MAP.plateauR + 4 || this.onRoad(x, z)) continue;
       if (this.lakeAt(x, z) > 0.05) continue;
       this.normalAt(x, z, nrm);
       if (r > 0.18 + (1 - nrm.y) * 2.2) continue;
@@ -339,7 +344,7 @@ export class Terrain {
       const h = this.heightAt(x, z);
       const shore = lake > 0.02 && lake < 0.45 ? 0.5 : 0;
       const high = smooth(34, 70, h) * 0.4;
-      if (Math.hypot(x, z) < MAP.plateauR + 10) continue;
+      if (Math.hypot(x, z) < MAP.plateauR + 10 || this.onRoad(x, z)) continue;
       if (r > shore + high) continue;
       spireAt.push({ x, y: h - 0.2, z, yaw, s: sc });
     }
