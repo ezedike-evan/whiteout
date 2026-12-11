@@ -139,6 +139,10 @@ The language-model agent will take this same seat later, with these scores as it
 
 ![Jarvis choosing targets](docs/media/map/18-jarvis-overlay.png)
 
+**The whole loop.** `node tools/loop.mjs` plays it through with no shortcuts: from a fresh map the convoy drives itself to a cave, goes
+in, Lofi (a bot) and the archers win the fight, back on the map the cave has sunk, the loot is counted and a new cave rises; three
+times in a row, then a lost fight, which leaves the cave standing and the loot alone (33 checks, about 6 minutes).
+
 ![Archers on the ledges](docs/media/map/16-archers-ledges.png)
 ![A volley coming down](docs/media/map/17-archers-volley.png)
 

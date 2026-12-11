@@ -176,7 +176,7 @@ If a step cannot be seen, it is not done. Every milestone ends with a deployed b
 | M6 (**done 2026-12-11**) | The cave | Enter an outpost: a cave scene using the current arena code, enemies scale with tier, a cinematic entrance | Tier 1 versus tier 5 visibly differ; leave and return to the map | 2 |
 | M7 (**done 2026-12-11**) | Archers | Soldiers ring the fight and shoot visible arrows on a cooldown (default 10 s, tunable) | `?archers=10`: the arrow count over 60 s matches the cooldown; damage lands | 1.5 |
 | M8 (**done 2026-12-11**) | Jarvis targeting | A debug overlay draws each archer's target and the enemy scores | Pure-function tests: low-health enemy is chosen, top damage dealer is chosen, no overkill; watch the overlay | 1.5 |
-| M9 | Loop closed | Win a cave, resources add up, the cave sinks, back to the map, a new outpost rises | Playthrough script: map, travel, fight, loot, return, repeat | 1 |
+| M9 (**done 2026-12-11**) | Loop closed | Win a cave, resources add up, the cave sinks, back to the map, a new outpost rises | Playthrough script: map, travel, fight, loot, return, repeat | 1 |
 | M10 | Base and growth | Mansion, Vault and Barracks screens; spend resources to level archers; stronger arrows; troops can die; saved in the browser | Reload the page and the progress is still there; level 3 archers kill a tier 1 faster | 2 |
 | M11 | Reason to return | More tiers and enemy types, a daily seeded event with a timer and best score, sound and polish | Change the clock to the next day and the event changes; `capture.mjs` refreshes | 2 |
 | M12 | Sui, thin and real | Find the tunnel tooling; at minimum a testnet run receipt per fight; the receipt shown in game | Fight, see the receipt, check the transaction in a Sui explorer | 1.5 |
