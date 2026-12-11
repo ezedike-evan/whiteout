@@ -7,6 +7,7 @@ import { sfx } from "../core/Sfx";
 import { BOUNDS } from "../world/layout";
 import type { Actor } from "./Actor";
 import { Enemy } from "./Enemy";
+import type { Player } from "./Player";
 import type { BossState, BossView, LeapPhase } from "./views";
 import type { HitSource, World } from "./World";
 
@@ -210,8 +211,11 @@ export class Boss extends Enemy implements BossView {
     this.dealt = false;
   }
 
+  /** The Lofi the current fan / leap / spike move goes after (picked when the move starts). */
+  private prey: Player | null = null;
+
   private get target(): Actor {
-    const p = this.world.player;
+    const p = this.world.nearestPlayer(this);
     const c = this.world.cub;
     if (p.dead && !c.down) return c;
     if (!c.down && dist(this, c) < dist(this, p) * 0.4) return c;
@@ -255,7 +259,7 @@ export class Boss extends Enemy implements BossView {
       this.faceTo(tg, dt);
     }
     this.bob = Math.abs(Math.sin(this.t * 6)) * m(6);
-    if (this.cd > 0 || this.world.player.dead) return;
+    if (this.cd > 0 || this.world.allDown) return;
 
     // Choose an attack by range and phase. Never the same one twice in a row.
     const opts: [Attack, number][] =
@@ -293,6 +297,7 @@ export class Boss extends Enemy implements BossView {
   /** Begin a move. Public so tests and demos can force one. */
   startAttack(choice: Attack) {
     this.enter(choice);
+    this.prey = this.world.nearestPlayer(this);
     const tg = this.target;
     this.aim = norm(tg.x - this.x, tg.z - this.z);
     if (!this.aim.x && !this.aim.z) this.aim = { x: Math.cos(this.heading), z: Math.sin(this.heading) };
@@ -326,9 +331,8 @@ export class Boss extends Enemy implements BossView {
   }
 
   private damage(test: (a: Actor) => boolean, dmg: number, kb: number, from: Vec = this) {
-    const p = this.world.player;
     const c = this.world.cub;
-    if (!p.dead && test(p)) this.world.hurtPlayer(dmg, from, kb);
+    for (const p of this.world.players) if (!p.dead && test(p)) this.world.hurtPlayer(p, dmg, from, kb);
     if (!c.down && test(c)) this.world.hurtCub(dmg, from, kb);
   }
 
@@ -382,7 +386,7 @@ export class Boss extends Enemy implements BossView {
     const F = B.fan;
     const volleys = this.phase === 3 ? 2 : 1;
     this.friction(dt, m(1800));
-    const p = this.world.player;
+    const p = this.prey ?? this.world.nearestPlayer(this);
     if (this.t < F.windup) {
       if (this.t < F.windup * 0.75) {
         this.aim = norm(p.x - this.x, p.z - this.z);
@@ -420,7 +424,7 @@ export class Boss extends Enemy implements BossView {
   /** Jumps off screen, its shadow hunts you, then it crashes down. Big punish window after landing. */
   private updateLeap(dt: number) {
     const L = B.leap;
-    const p = this.world.player;
+    const p = this.prey ?? this.world.nearestPlayer(this);
     const fx = this.world.fx;
     const R = Boss.LEAP_RADIUS;
     switch (this.leap) {
@@ -500,7 +504,7 @@ export class Boss extends Enemy implements BossView {
   /** Lines of ice spikes that erupt along the ground toward Lofi. */
   private updateSpikeCast(dt: number) {
     const S = B.spikes;
-    const p = this.world.player;
+    const p = this.prey ?? this.world.nearestPlayer(this);
     this.friction(dt, m(2000));
     if (this.t < S.windup) {
       this.aim = norm(p.x - this.x, p.z - this.z);
@@ -615,7 +619,7 @@ export class Boss extends Enemy implements BossView {
     this.world.controls.rumble(450, 0.6, 1);
     sfx.roar(false);
     if (!push) return;
-    for (const a of [this.world.player, this.world.cub] as Actor[]) {
+    for (const a of [...this.world.players, this.world.cub] as Actor[]) {
       const d = dist(this, a);
       if (d > m(420)) continue;
       const n = norm(a.x - this.x, a.z - this.z);

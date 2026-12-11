@@ -6,9 +6,11 @@ import { STEP } from "./config";
 import { CamRig } from "./cam/Rig";
 import { projectToScreen, Threats } from "./cam/threats";
 import { fitStage } from "./core/fit";
-import { Input, type Actions } from "./core/Input";
+import { keyName, loadBindings, padName, saveBindings, type Bindings, type ButtonAct, type KeyScheme } from "./core/bindings";
+import { Input, sameDev, type Actions, type Dev } from "./core/Input";
 import { clamp } from "./core/math";
 import { loadSettings, saveSettings } from "./core/settings";
+import { music, type Mood } from "./core/Music";
 import { sfx } from "./core/Sfx";
 import { Decals, Walls } from "./render/Decals";
 import { Entities } from "./render/Entities";
@@ -21,6 +23,17 @@ import type { CreateLevel, Level } from "./world/levelTypes";
 
 const q = new URLSearchParams(location.search);
 
+const PLAYERS_KEY = "whiteout3d.players";
+/** How many players the title starts with: ?coop forces 2, else the last choice (storage may be blocked). */
+function savedPlayers(): 1 | 2 {
+  if (q.has("coop")) return 2;
+  try {
+    return localStorage.getItem(PLAYERS_KEY) === "2" ? 2 : 1;
+  } catch {
+    return 1;
+  }
+}
+
 const NO_INPUT = (): Actions => ({
   move: { x: 0, z: 0 },
   stick: { x: 0, y: 0 },
@@ -29,6 +42,7 @@ const NO_INPUT = (): Actions => ({
   dodge: false,
   toss: false,
   order: false,
+  heal: false,
   pause: false,
   camera: false,
   lock: false,
@@ -49,9 +63,16 @@ export class Game {
   readonly ui: UI;
   readonly threats = new Threats();
   settings: Settings = loadSettings();
+  bindings: Bindings = loadBindings();
 
   screen: "title" | "play" = "title";
   paused = false;
+  /** Title screen choice: 1 or 2 players. */
+  players: 1 | 2 = savedPlayers();
+  /** Title screen step: choosing 1 / 2 players, or (2 players) each player joining on their own device. */
+  titlePhase: "pick" | "join" = "pick";
+  /** 2 players: the device each player joined with (kept for restarts, cleared on exit to title). */
+  joined: [Dev | null, Dev | null] = [null, null];
   /** True once the first frame can be drawn. Tests wait on this. */
   ready = false;
   /** Rendered frames so far. */
@@ -85,6 +106,8 @@ export class Game {
   private gate = -1;
   private hud: HudState;
   private lockPt: ScreenPt = { x: 0, y: 0, visible: false };
+  private lockPt2: ScreenPt = { x: 0, y: 0, visible: false };
+  private hintKey = "";
   private bossHud = { revealed: false, dead: false, hp: 0, maxHp: 1, broken: false, breakMeter: 0 };
   private perf = { on: q.has("fps"), frames: 0, time: 0, fps: 0, ms: 0 };
   private quality = { auto: !q.has("noauto"), scale: 1, bad: 0, frames: 0, ms: 0 };
@@ -99,8 +122,11 @@ export class Game {
     const camera = this.rig.camera;
 
     this.input = new Input(canvas);
+    this.input.bindings = this.bindings;
     this.arena = new Arena(this.input, this.rig);
     this.arena.fx.sink = this.fxRender;
+    // The title shows both Lofis when 2 players was the last choice.
+    if (this.players === 2) this.arena.setCoop(true);
 
     let t = performance.now();
     this.level = createLevel();
@@ -116,11 +142,23 @@ export class Game {
       onSettings: (s) => {
         this.settings = s;
         saveSettings(s);
+        music.setVolume(s.music);
       },
       onResume: () => this.setPaused(false),
       project: (p, out) => projectToScreen(camera, p, out),
+      bindings: () => this.bindings,
+      onBindings: (b) => {
+        this.bindings = b;
+        this.input.bindings = b;
+        saveBindings(b);
+      },
+      capture: (kind, done) => this.input.capture(kind, done),
+      cancelCapture: () => this.input.cancelCapture(),
+      players: () => this.arena.players.length,
+      onExit: () => this.exitToTitle(),
     });
     this.fxRender.labels = this.ui.labels;
+    music.setVolume(this.settings.music);
     this.arena.onBanner = (title, sub, persistent) => this.ui.banner(title, sub, persistent);
 
     // The browser took the pointer back (Esc): that is the pause button for mouse players.
@@ -134,7 +172,13 @@ export class Game {
       device: "kbm",
       camMode: this.settings.camMode,
       player: { hp: 1, maxHp: 1, dead: false },
-      cub: { hp: 1, maxHp: 1, down: false, order: "attack", tossCd: 0 },
+      players: 1,
+      player2: { hp: 1, maxHp: 1, dead: false, reviveK: 0 },
+      lockOn2: null,
+      cub: { hp: 1, maxHp: 1, down: false, order: "attack", tossCd: 0, healCd: 0 },
+      keys: { toss: "E", heal: "R" },
+      hints: [],
+      title: { phase: "pick", slots: [null, null] },
       wave: 0,
       totalWaves: this.arena.totalWaves,
       bossStage: false,
@@ -204,15 +248,87 @@ export class Game {
 
   // ------------------------------------------------------------ flow
 
-  /** Leave the title screen and start the run. */
-  start() {
+  get coop() {
+    return this.arena.coop;
+  }
+
+  /** Leave the title screen and start the run with `players` Lofis (default: the title's choice). */
+  start(players: 1 | 2 = this.players) {
     if (this.screen !== "title") return;
+    this.players = players;
+    try {
+      localStorage.setItem(PLAYERS_KEY, String(players));
+    } catch {
+      /* ignore */
+    }
+    const coop = players === 2;
+    if (coop !== this.arena.coop) this.arena.setCoop(coop);
+    this.input.coop = coop;
+    if (coop) {
+      // Anyone who did not join on a device of their own gets a half of the keyboard.
+      const j = this.joined;
+      const fallback: Dev[] = [
+        { kind: "keys", scheme: "left" },
+        { kind: "keys", scheme: "right" },
+      ];
+      for (let i = 0; i < 2; i++) if (!j[i]) j[i] = fallback.find((d) => !j.some((x) => sameDev(x, d))) ?? null;
+      this.input.devs = [j[0], j[1]];
+    } else {
+      // 1 player: the pad that started the game owns Lofi (or, from the keyboard, the first pad pressed in play).
+      this.input.soloPad = this.input.device === "pad" ? this.input.activePadIndex : null;
+      this.input.claimSolo = true;
+    }
+    this.titlePhase = "pick";
     this.screen = "play";
     sfx.unlock();
+    music.unlock();
     sfx.wave();
     this.arena.begin();
-    this.input.wantLock = true;
-    if (this.input.device === "kbm") this.input.requestLock();
+    // 2 players: the camera turns on its own, so the mouse is never captured.
+    this.input.wantLock = !coop;
+    if (!coop && this.input.device === "kbm") this.input.requestLock();
+  }
+
+  /** Pause menu "Exit to title": drop the run and go back to the title screen. */
+  exitToTitle() {
+    if (this.screen !== "play") return;
+    this.input.cancelCapture();
+    this.paused = false;
+    this.screen = "title";
+    this.titlePhase = "pick";
+    this.joined = [null, null];
+    this.input.devs = [null, null];
+    this.input.coop = false;
+    this.input.claimSolo = false;
+    this.input.soloPad = null;
+    this.input.wantLock = false;
+    this.input.exitLock();
+    this.arena.reset();
+    this.rig.reset();
+    this.ui.reset();
+    this.acc = 0;
+    this.alpha = 1;
+    this.titleAt = performance.now();
+    sfx.ui();
+  }
+
+  /** Title screen, 2 players: `dev` joins as the next free player. Returns true if it did. */
+  join(dev: Dev): boolean {
+    if (this.joined.some((d) => sameDev(d, dev))) return false;
+    const i = this.joined.indexOf(null);
+    if (i < 0) return false;
+    this.joined[i] = dev;
+    sfx.ui();
+    return true;
+  }
+
+  /** Title screen: pick 1 or 2 players. */
+  choosePlayers(n: 1 | 2) {
+    if (this.screen !== "title" || this.players === n) return;
+    this.players = n;
+    // Re-stage the title scene with one or two Lofis.
+    this.arena.setCoop(n === 2);
+    sfx.ui();
   }
 
   /** Win / lose screen confirmed: straight into a new run, as the 2D game does. */
@@ -228,19 +344,20 @@ export class Game {
   setPaused(on: boolean) {
     if (this.paused === on || this.screen !== "play") return;
     this.paused = on;
-    this.input.wantLock = !on;
+    this.input.wantLock = !on && !this.coop;
     if (on) this.input.exitLock();
     else {
+      this.input.cancelCapture();
       // Capture the mouse again. Chrome refuses for about a second after Esc released it; in that
       // case the next click on the game captures it (the "click to look" hint says so).
       this.input.retryLock();
-      if (this.input.device === "kbm" && this.input.sinceUnlock > 1300) this.input.requestLock();
+      if (!this.coop && this.input.device === "kbm" && this.input.sinceUnlock > 1300) this.input.requestLock();
     }
     sfx.ui();
   }
 
   setCamMode(mode: Settings["camMode"]) {
-    if (this.settings.camMode === mode) return;
+    if (this.settings.camMode === mode || this.coop) return;
     this.settings = { ...this.settings, camMode: mode };
     saveSettings(this.settings);
     this.ui.toast(mode === "first" ? "CAMERA: FIRST PERSON" : "CAMERA: THIRD PERSON");
@@ -249,20 +366,24 @@ export class Game {
 
   /** Advance the simulation by `n` steps right now with no input (tests; works while frozen). */
   step(n = 1) {
-    for (let i = 0; i < n && this.screen === "play"; i++) this.tick(NO_INPUT());
+    for (let i = 0; i < n && this.screen === "play"; i++) this.tick(this.coop ? [NO_INPUT(), NO_INPUT()] : NO_INPUT());
     this.alpha = 1;
   }
 
   /** One simulation step. Returns false when the loop should stop stepping this frame. */
-  private tick(a: Actions): boolean {
-    if (a.any) sfx.unlock();
-    if (a.pause && this.pausable && !this.input.justUnlocked) {
+  private tick(input: Actions | Actions[]): boolean {
+    const acts = Array.isArray(input) ? input : [input];
+    if (acts.some((a) => a.any)) {
+      sfx.unlock();
+      music.unlock();
+    }
+    if (acts.some((a) => a.pause) && this.pausable && !this.input.justUnlocked) {
       this.setPaused(true);
       return false;
     }
-    if (a.camera) this.setCamMode(this.settings.camMode === "third" ? "first" : "third");
-    if (this.debug.god) this.arena.player.iframes = 9999;
-    this.arena.tick(a);
+    if (acts[0].camera) this.setCamMode(this.settings.camMode === "third" ? "first" : "third");
+    if (this.debug.god) for (const p of this.arena.players) p.iframes = 9999;
+    this.arena.tick(acts);
     if (this.arena.wantsRestart) {
       this.restart();
       return false;
@@ -279,18 +400,52 @@ export class Game {
     this.input.sample();
 
     if (this.screen === "title") {
+      const dir = this.input.menuDir();
+      const dev = this.input.joinPress();
+      const back = this.input.backPressed();
       const a = this.input.poll();
       if (a.any) {
         sfx.unlock();
-        // A short guard so a key still held from loading the page does not skip the title.
-        if (now - this.titleAt > 350) this.start();
+        music.unlock();
+      }
+      // A short guard so a key still held from loading the page does not skip the title.
+      const armed = now - this.titleAt > 350;
+      if (this.titlePhase === "pick") {
+        // Up / down (or left / right) picks 1 or 2 players; any other press goes on.
+        if (dir) this.choosePlayers(dir === "up" || dir === "left" ? 1 : 2);
+        else if (a.any && !a.stick.x && !a.stick.y && armed) {
+          if (this.players === 1) this.start(1);
+          else {
+            // 2 players: on to joining, and whoever pressed is already in as P1.
+            this.titlePhase = "join";
+            this.joined = [null, null];
+            if (dev) this.join(dev);
+            sfx.ui();
+          }
+        }
+      } else if (back) {
+        this.titlePhase = "pick";
+        this.joined = [null, null];
+        sfx.ui();
+      } else if (armed) {
+        const full = this.joined.every(Boolean);
+        // Each player presses a button on their own pad or half of the keyboard. Both in: a press
+        // from either of them (or Enter) starts.
+        if (dev && !this.join(dev) && full) this.start(2);
+        else if (full && a.confirm && !dev) this.start(2);
       }
     } else if (this.paused) {
       const dir = this.input.menuDir();
       const a = this.input.poll();
-      if (dir) this.ui.nav(dir);
-      if (a.pause && !this.input.justUnlocked) this.setPaused(false);
-      else if (a.confirm) this.ui.nav("confirm");
+      // While the controls page waits for a key, the menu takes nothing else.
+      if (!this.input.isCapturing) {
+        if (dir) this.ui.nav(dir);
+        // Esc / START steps out of the CONTROLS page first, and resumes from the main menu.
+        if (a.pause && !this.input.justUnlocked) {
+          if (!this.ui.back()) this.setPaused(false);
+        }
+        else if (a.confirm) this.ui.nav("confirm");
+      }
     } else {
       if (!this.debug.freeze) this.acc += real * this.debug.speed;
       const max = this.debug.speed > 1 ? Math.ceil(7 * this.debug.speed) : 5;
@@ -298,7 +453,7 @@ export class Game {
       while (this.acc >= STEP && n < max) {
         this.acc -= STEP;
         n++;
-        if (!this.tick(this.input.poll())) break;
+        if (!this.tick(this.coop ? this.input.pollCoop() : this.input.poll())) break;
         const hook = this.debug.freezeWhen;
         if (hook && hook()) {
           this.debug.freezeWhen = null;
@@ -357,6 +512,8 @@ export class Game {
 
     this.fillHud();
     this.ui.update(real, this.hud);
+    music.setMood(this.mood());
+    music.setPaused(this.paused);
     this.meter(real);
   }
 
@@ -373,11 +530,23 @@ export class Game {
     h.player.hp = p.hp;
     h.player.maxHp = p.maxHp;
     h.player.dead = p.dead;
+    h.players = this.screen === "title" ? this.players : a.players.length;
+    const p2 = a.players[1];
+    if (p2) {
+      h.player2.hp = p2.hp;
+      h.player2.maxHp = p2.maxHp;
+      h.player2.dead = p2.dead;
+      h.player2.reviveK = p2.reviveK;
+    }
+    // (P1's revive meter, for the HUD.)
+    h.player.reviveK = p.reviveK;
     h.cub.hp = c.hp;
     h.cub.maxHp = c.maxHp;
     h.cub.down = c.down;
     h.cub.order = c.order;
     h.cub.tossCd = c.tossCd;
+    h.cub.healCd = c.healCd;
+    this.fillControls(h);
     h.wave = a.wave;
     h.bossStage = a.bossStage;
     let left = 0;
@@ -407,15 +576,77 @@ export class Game {
       h.boss = bh;
     } else h.boss = null;
 
+    const camera = this.rig.camera;
     const lock = a.lock;
     if (lock && this.screen === "play") {
-      const camera = this.rig.camera;
       h.lockOn = projectToScreen(camera, { x: lock.renderX(this.alpha), y: lock.y + (lock === b ? 2.3 : lock.r * 1.3), z: lock.renderZ(this.alpha) }, this.lockPt);
     } else h.lockOn = null;
+    const lock2 = p2?.lock;
+    if (lock2 && this.screen === "play") {
+      h.lockOn2 = projectToScreen(camera, { x: lock2.renderX(this.alpha), y: lock2.y + (lock2 === b ? 2.3 : lock2.r * 1.3), z: lock2.renderZ(this.alpha) }, this.lockPt2);
+    } else h.lockOn2 = null;
 
     if (this.screen === "play" && !this.paused) this.threats.collect(a, this.rig.camera);
     else this.threats.list.length = 0;
-    h.pointerLocked = this.input.locked || this.debug.fakeLock;
+    // 2 players never capture the mouse, so there is no "click to look" hint.
+    h.pointerLocked = this.input.locked || this.debug.fakeLock || this.coop;
+  }
+
+  /** Device each player uses right now: their joined device (2 players), or "solo". */
+  private playerDevs(): Array<Dev | "solo"> {
+    if (!this.arena.coop) return ["solo"];
+    return [this.input.devs[0] ?? this.joined[0] ?? "solo", this.input.devs[1] ?? this.joined[1] ?? "solo"];
+  }
+
+  /** Badge labels and hint lines, from the bindings and the devices in use. */
+  private fillControls(h: HudState) {
+    const b = this.bindings;
+    const pad = this.input.device === "pad";
+    const label = (d: Dev | "solo", act: ButtonAct) => {
+      if (d === "solo") return pad ? padName(b.pad[act]) : keyName(b.keys.solo[act]);
+      return d.kind === "pad" ? padName(b.pad[act]) : keyName(b.keys[d.scheme][act]);
+    };
+    const devs = this.playerDevs();
+    const both = (act: ButtonAct) => [...new Set(devs.map((d) => label(d, act)))].join("/");
+    h.keys.toss = both("toss");
+    h.keys.heal = both("heal");
+    h.title.phase = this.titlePhase;
+    h.title.slots[0] = this.joined[0] ? this.input.devName(this.joined[0]) : null;
+    h.title.slots[1] = this.joined[1] ? this.input.devName(this.joined[1]) : null;
+
+    // Rebuilt only when something it depends on changes.
+    const key = `${JSON.stringify(b)}|${pad}|${devs.map((d) => (d === "solo" ? d : d.kind === "pad" ? "pad" : d.scheme)).join()}`;
+    if (key === this.hintKey) return;
+    this.hintKey = key;
+    const moveKeys = (sc: KeyScheme) => {
+      const k = b.keys[sc];
+      if (k.up === "ArrowUp" && k.left === "ArrowLeft" && k.down === "ArrowDown" && k.right === "ArrowRight") return "ARROWS";
+      const names = [k.up, k.left, k.down, k.right].map(keyName);
+      return names.every((n) => n.length === 1) ? names.join("") : names.join("/");
+    };
+    const padLine = (prefix: string, look: boolean) =>
+      `${prefix}LEFT STICK move   ${look ? "RIGHT STICK look   " : ""}${padName(b.pad.dodge)} dodge   ${padName(b.pad.light)} attack   ${padName(b.pad.heavy)} heavy   ${padName(b.pad.toss)} yeti toss   ${padName(b.pad.order)} order   ${padName(b.pad.heal)} heal   ${look ? `${padName(b.pad.camera)} camera   ` : ""}${padName(b.pad.lock)} lock   START pause`;
+    const keyLine = (prefix: string, sc: KeyScheme) => {
+      const k = b.keys[sc];
+      const n = (a: ButtonAct) => keyName(k[a]);
+      const solo = sc === "solo";
+      return `${prefix}${moveKeys(sc)} move   ${solo ? "MOUSE look   " : ""}${n("dodge")} dodge   ${solo ? "CLICK/" : ""}${n("light")} attack   ${solo ? "RIGHT CLICK/" : ""}${n("heavy")} heavy   ${n("toss")} toss   ${n("order")} order   ${n("heal")} heal   ${solo ? `${n("camera")} camera   ` : ""}${n("lock")} lock   ESC pause`;
+    };
+    h.hints = devs.map((d, i) => {
+      const prefix = this.arena.coop ? `P${i + 1}   ` : "";
+      if (d === "solo") return pad ? padLine(prefix, true) : keyLine(prefix, "solo");
+      return d.kind === "pad" ? padLine(prefix, false) : keyLine(prefix, d.scheme);
+    });
+  }
+
+  /** Which music fits the moment: title, between waves, a wave, the boss, the end screens. */
+  private mood(): Mood {
+    const a = this.arena;
+    if (this.screen === "title") return "title";
+    if (a.state === "won") return "won";
+    if (a.state === "lost") return "lost";
+    if (a.bossStage) return "boss";
+    return a.state === "fight" ? "fight" : "calm";
   }
 
   /** The ?fps overlay, and the safety net that lowers the render resolution if frames are being dropped. */

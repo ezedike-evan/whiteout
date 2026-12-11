@@ -4,6 +4,7 @@
 // coordinates here are logical pixels: x 0..1280, y 0..720, origin top-left. It is a port of the 2D
 // game's HudScene.ts / TitleScene.ts. The game calls update() once per rendered frame.
 
+import type { Bindings } from "../core/bindings";
 import type { Order } from "../sim/views";
 
 export type Device = "pad" | "kbm";
@@ -17,6 +18,8 @@ export interface Settings {
   sens: number;
   invertY: boolean;
   camMode: CamMode;
+  /** Music volume, 0..1. Default 0.6. */
+  music: number;
 }
 
 export interface ScreenPt {
@@ -63,8 +66,24 @@ export interface HudState {
   /** Last input device used: switches hint wording and key badges. */
   device: Device;
   camMode: CamMode;
-  player: { hp: number; maxHp: number; dead: boolean };
-  cub: { hp: number; maxHp: number; down: boolean; order: Order; tossCd: number };
+  /** P1. `reviveK` is the 0..1 revive meter while down in 2-player mode. */
+  player: { hp: number; maxHp: number; dead: boolean; reviveK?: number };
+  /** 1 or 2. On the title screen: the current choice. In play: Lofis in the run. */
+  players: number;
+  /** P2 (only meaningful when players === 2). */
+  player2: { hp: number; maxHp: number; dead: boolean; reviveK: number };
+  /** P2's lock-on reticle, or null. */
+  lockOn2: ScreenPt | null;
+  cub: { hp: number; maxHp: number; down: boolean; order: Order; tossCd: number; healCd: number };
+  /** Labels of the toss / heal buttons for the cooldown badges (from the bindings and devices in use). */
+  keys: { toss: string; heal: string };
+  /** Controls hint lines (one per player in 2-player mode), already worded for the devices in use. */
+  hints: string[];
+  /**
+   * Title screen: "pick" = choosing 1 or 2 players; "join" = 2 players pressing a button on their
+   * own device. `slots` names the device each player joined with, or null while waiting.
+   */
+  title: { phase: "pick" | "join"; slots: [string | null, string | null] };
   /** 0-based wave index while in waves. */
   wave: number;
   totalWaves: number;
@@ -119,11 +138,32 @@ export interface UI {
   setPerf(p: PerfInfo | null): void;
   /** Drive the pause menu from keyboard / pad. No-op when not paused. */
   nav(action: NavAction): void;
+  /**
+   * Esc / START in the pause menu: steps back out of a sub-page (CONTROLS). Returns true if it did,
+   * false when there is nothing to step back from (then the game resumes).
+   */
+  back(): boolean;
   /** New run: clear banners, labels, bar trails, the hint timer. */
   reset(): void;
 }
 
+/** What a rebind capture got: a key, a pad button, or nothing (Esc / START / closed). */
+export type Capture = { kind: "key"; code: string } | { kind: "pad"; button: number } | { kind: "cancel" };
+
 export interface UIDeps {
+  /** Current control bindings. Call onBindings with a new object when the player changes one. */
+  bindings(): Bindings;
+  onBindings(next: Bindings): void;
+  /**
+   * Wait for the next key ("key") or pad button ("pad") and hand it to `done` instead of the game.
+   * Esc or START (or closing the menu) cancels. Only one capture at a time.
+   */
+  capture(kind: "key" | "pad", done: (r: Capture) => void): void;
+  cancelCapture(): void;
+  /** 1 or 2: which keyboard schemes matter right now (the controls page opens on those). */
+  players(): number;
+  /** The player chose Exit to title in the pause menu. */
+  onExit(): void;
   /** Current settings. Call onSettings with a changed copy when the player edits one. */
   settings(): Settings;
   onSettings(next: Settings): void;

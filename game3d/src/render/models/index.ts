@@ -6,12 +6,13 @@ import { BruteModel } from "./brute";
 import { CubModel } from "./cub";
 import { FpArmsModel } from "./fparms";
 import { ImpModel } from "./imp";
-import { LofiModel } from "./lofi";
+import { LOFI_P1, LOFI_P2, LofiModel } from "./lofi";
 import { RimejawModel } from "./rimejaw";
 import type { Model } from "./types";
 
 export interface ModelSet {
-  lofi(): Model<PlayerView>;
+  /** `player` 1 = P2's look (2-player mode). */
+  lofi(player?: number): Model<PlayerView>;
   cub(): Model<CubView>;
   /** Lofi's arms in first-person. Its root is parented to the camera. */
   fpArms(): Model<PlayerView> | null;
@@ -20,7 +21,7 @@ export interface ModelSet {
 }
 
 export const MODELS: ModelSet = {
-  lofi: () => new LofiModel(),
+  lofi: (player = 0) => new LofiModel(player === 1 ? LOFI_P2 : LOFI_P1),
   cub: () => new CubModel(),
   fpArms: () => new FpArmsModel(),
   enemy: (kind) => (kind === "imp" ? new ImpModel() : kind === "archer" ? new ArcherModel() : new BruteModel()),

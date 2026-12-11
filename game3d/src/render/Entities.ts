@@ -20,6 +20,8 @@ interface Foe {
 export class Entities {
   readonly group = new THREE.Group();
   private lofi: Model<PlayerView>;
+  /** P2's Lofi (2-player mode), made the first time it is needed. */
+  private lofi2: Model<PlayerView> | null = null;
   private cub: Model<CubView>;
   private arms: Model<PlayerView> | null;
   private foes = new Map<Enemy, Foe>();
@@ -67,6 +69,16 @@ export class Entities {
     placeModel(this.lofi.root, p.renderX(alpha), p.renderY(alpha), p.renderZ(alpha), p.renderHeading(alpha));
     this.lofi.root.visible = !hideLofi;
     this.lofi.update(p, dt, time);
+    const p2 = arena.players[1];
+    if (p2) {
+      if (!this.lofi2) {
+        this.lofi2 = this.models.lofi(1);
+        this.group.add(this.lofi2.root);
+      }
+      this.lofi2.root.visible = true;
+      placeModel(this.lofi2.root, p2.renderX(alpha), p2.renderY(alpha), p2.renderZ(alpha), p2.renderHeading(alpha));
+      this.lofi2.update(p2, dt, time);
+    } else if (this.lofi2) this.lofi2.root.visible = false;
     if (this.arms) {
       this.arms.root.visible = showArms;
       if (showArms) this.arms.update(p, dt, time);
@@ -103,6 +115,7 @@ export class Entities {
     for (const foe of this.foes.values()) foe.model.dispose();
     this.foes.clear();
     this.lofi.dispose();
+    this.lofi2?.dispose();
     this.cub.dispose();
     this.arms?.dispose();
   }

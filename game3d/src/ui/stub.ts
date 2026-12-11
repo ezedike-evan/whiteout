@@ -24,6 +24,9 @@ export function createStubUI(): StubUI {
     labels: { number() {}, say: () => ({ remove() {} }), clear() {} },
     setPerf() {},
     nav() {},
+    back() {
+      return false;
+    },
     reset() {},
   };
 }

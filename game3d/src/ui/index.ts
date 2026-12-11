@@ -32,6 +32,9 @@ export const createUI: CreateUI = (root, deps) => {
   st.setProperty("--ember", CSS.ember);
   st.setProperty("--danger", CSS.danger);
   st.setProperty("--ice", CSS.ice);
+  st.setProperty("--p1", CSS.lofiBlue);
+  st.setProperty("--p2", CSS.lofiPink);
+  st.setProperty("--heal", CSS.heal);
 
   // Paint order, bottom to top. World labels sit under the HUD, as the arena did under the 2D HUD scene.
   const labels = new Labels(wrap, deps.project);
@@ -80,6 +83,9 @@ export const createUI: CreateUI = (root, deps) => {
     },
     nav(action: NavAction): void {
       pause.nav(action);
+    },
+    back(): boolean {
+      return pause.back();
     },
     reset(): void {
       hud.reset();

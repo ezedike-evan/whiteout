@@ -17,8 +17,9 @@
 
 import "@fontsource/lilita-one";
 import { CSS, TUNE } from "../config";
+import { DEFAULT_BINDINGS, cloneBindings, type Bindings } from "../core/bindings";
 import { fitStage } from "../core/fit";
-import type { HudState, NavAction, PerfInfo, ScreenPt, Settings, UI, UIDeps, WorldPt } from "./contract";
+import type { Capture, HudState, NavAction, PerfInfo, ScreenPt, Settings, UI, UIDeps, WorldPt } from "./contract";
 import { createUI } from "./index";
 
 interface Scenario {
@@ -40,7 +41,13 @@ function base(): HudState {
     device: "kbm",
     camMode: "third",
     player: { hp: TUNE.player.hp, maxHp: TUNE.player.hp, dead: false },
-    cub: { hp: TUNE.cub.hp, maxHp: TUNE.cub.hp, down: false, order: "attack", tossCd: 0 },
+    players: 1,
+    player2: { hp: TUNE.player.hp, maxHp: TUNE.player.hp, dead: false, reviveK: 0 },
+    lockOn2: null,
+    cub: { hp: TUNE.cub.hp, maxHp: TUNE.cub.hp, down: false, order: "attack", tossCd: 0, healCd: 0 },
+    keys: { toss: "E", heal: "R" },
+    hints: [],
+    title: { phase: "pick", slots: [null, null] },
     wave: 0,
     totalWaves: 3,
     bossStage: false,
@@ -60,7 +67,7 @@ function base(): HudState {
 }
 
 let state = base();
-let settings: Settings = { sens: 1, invertY: false, camMode: "third" };
+let settings: Settings = { sens: 1, invertY: false, camMode: "third", music: 0.6 };
 let scenario: Scenario | null = null;
 let time = 0;
 let perfOn = false;
@@ -74,8 +81,36 @@ const root = document.getElementById("ui") as HTMLElement;
 const marks = document.createElement("div");
 root.appendChild(marks);
 
+let bindings: Bindings = cloneBindings(DEFAULT_BINDINGS);
+/** A rebind waiting for its key (the demo has no pads: a "pad" capture only ends with Esc). */
+let capturing: { kind: "key" | "pad"; done: (r: Capture) => void } | null = null;
+function endCapture(r: Capture): void {
+  const c = capturing;
+  capturing = null;
+  c?.done(r);
+}
+
 const log: string[] = [];
 const deps: UIDeps = {
+  bindings: () => bindings,
+  onBindings(next) {
+    bindings = next;
+    log.push(`bindings ${JSON.stringify(next)}`);
+  },
+  capture(kind, done) {
+    endCapture({ kind: "cancel" });
+    capturing = { kind, done };
+    log.push(`capture ${kind}`);
+  },
+  cancelCapture() {
+    endCapture({ kind: "cancel" });
+  },
+  players: () => state.players,
+  onExit() {
+    state.screen = "title";
+    state.state = "between";
+    log.push("exit");
+  },
   settings: () => settings,
   onSettings(next) {
     settings = next;
@@ -350,11 +385,12 @@ const SCENARIOS: Record<string, Scenario> = {
       state.bossStage = true;
       state.enemiesLeft = 1;
       state.boss = boss(610, 42);
-      settings = { sens: 1.6, invertY: true, camMode: "first" };
+      settings = { sens: 1.6, invertY: true, camMode: "first", music: 0.6 };
       state.camMode = "first";
       run(15);
       state.state = "paused";
       run(0.1);
+      ui.nav("up");
       ui.nav("up");
       ui.nav("up");
       ui.nav("up");
@@ -462,12 +498,17 @@ const api = {
   get settings(): Settings {
     return settings;
   },
+  get bindings(): Bindings {
+    return bindings;
+  },
   /** Switch scenario. With `hold`, time stops on the frame the scenario was built for. */
   set(name: string, hold = false): string {
     const next = SCENARIOS[name];
     if (!next) throw new Error(`uiDemo: no scenario "${name}". Try one of: ${api.names.join(", ")}`);
     state = base();
-    settings = { sens: 1, invertY: false, camMode: "third" };
+    settings = { sens: 1, invertY: false, camMode: "third", music: 0.6 };
+    bindings = cloneBindings(DEFAULT_BINDINGS);
+    endCapture({ kind: "cancel" });
     marks.textContent = "";
     perfOn = false;
     camX = camY = 0;
@@ -509,6 +550,14 @@ function frame(now: number): void {
 }
 
 window.addEventListener("keydown", (e) => {
+  // A rebind waiting: Esc cancels, any other key answers a key capture. Nothing else hears it.
+  if (capturing) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === "Escape") endCapture({ kind: "cancel" });
+    else if (capturing.kind === "key") endCapture({ kind: "key", code: e.code });
+    return;
+  }
   const k = e.key;
   if (k === "[" || k === "]") {
     const i = api.names.indexOf(api.current) + (k === "]" ? 1 : -1);

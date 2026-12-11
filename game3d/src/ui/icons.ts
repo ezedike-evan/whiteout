@@ -63,3 +63,9 @@ export const RETICLE =
 export const WEDGE =
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 20" aria-hidden="true">` +
   `<path d="M4 3 L14 10 L4 17 Z" fill="${GOLD}" stroke="${INK}" stroke-width="4" stroke-linejoin="round" paint-order="stroke"/></svg>`;
+
+/** P2's head (2-player mode): the same drawing in P2's berry trim. */
+export const LOFI_HEAD_P2 = LOFI_HEAD.replaceAll(BLUE, CSS.lofiPink).replaceAll(BLUE_DK, "#b0447a");
+
+/** P2's lock-on reticle: P2's color instead of gold. */
+export const RETICLE_P2 = RETICLE.replaceAll(GOLD, CSS.lofiPink);

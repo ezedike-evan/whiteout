@@ -133,6 +133,11 @@ export class Sfx {
   private last = new Map<Name, number>();
   muted = false;
 
+  /** The shared AudioContext once unlocked (read-only; Music plays through it). */
+  get context(): AudioContext | null {
+    return this.ctx;
+  }
+
   /** Must be called from a user gesture (key / click / pad button). */
   unlock() {
     if (this.ctx) {

@@ -26,6 +26,18 @@ export interface Shard {
   pz: number;
 }
 
+/** The Yeti's healing circle. `t` counts up to TUNE.heal.time. */
+export interface HealZone {
+  x: number;
+  z: number;
+  r: number;
+  t: number;
+  /** HP healed per actor since the last floating number. */
+  shown: Map<Actor, number>;
+  /** Seconds to the next pulse ring / number. */
+  beat: number;
+}
+
 export const WAVES: EnemyKind[][] = [
   ["imp", "imp", "imp", "imp"],
   ["imp", "archer", "imp", "imp", "archer"],
@@ -33,6 +45,23 @@ export const WAVES: EnemyKind[][] = [
 ];
 
 export type ArenaState = "fight" | "between" | "won" | "lost";
+
+/** No input: what a Lofi without a controller this step does. */
+const IDLE: Actions = {
+  move: { x: 0, z: 0 },
+  stick: { x: 0, y: 0 },
+  light: false,
+  heavy: false,
+  dodge: false,
+  toss: false,
+  order: false,
+  heal: false,
+  pause: false,
+  camera: false,
+  lock: false,
+  confirm: false,
+  any: false,
+};
 
 /** What the simulation needs to know about the camera. Implemented by the camera rig. */
 export interface ViewLink {
@@ -53,11 +82,18 @@ export interface Cine {
 
 export class Arena implements World {
   readonly fx = new Fx();
-  player!: Player;
+  /** Every Lofi: [P1] or, in 2-player mode, [P1, P2]. */
+  players: Player[] = [];
+  /** 2-player mode (shared screen). Set with setCoop() before a run. */
+  coop = false;
+  /** Index of the Lofi the Yeti stays with (the last one to call it). */
+  private leadIdx = 0;
   cub!: Cub;
   enemies: Enemy[] = [];
   readonly obstacles: Obstacle[] = PILLARS;
   shards: Shard[] = [];
+  /** Active healing circles (normally zero or one). */
+  heals: HealZone[] = [];
   private act: Actions | null = null;
   private pending = 0;
 
@@ -79,10 +115,6 @@ export class Arena implements World {
   /** Bumped on every hit Lofi takes, so the HUD can flash. */
   hurtTick = 0;
   comboTick = 0;
-  /** Lock-on target (3D). */
-  lock: Enemy | null = null;
-  /** Enemies already visited in the current lock-on cycle. */
-  private lockSeen = new Set<Enemy>();
   /** Set when the player confirmed on the win / lose screen: the game restarts the run. */
   wantsRestart = false;
   /** Total simulation steps taken this run (tests wait on this). */
@@ -110,10 +142,51 @@ export class Arena implements World {
     return this.clock;
   }
 
+  /** Player one. */
+  get player(): Player {
+    return this.players[0];
+  }
+
+  /** P1's lock-on target (the camera frames it in 1-player mode). */
+  get lock(): Enemy | null {
+    return this.players[0].lock;
+  }
+
+  /** Switch between 1 and 2 players. Takes effect now: the arena is reset. */
+  setCoop(on: boolean) {
+    this.coop = on;
+    this.reset();
+  }
+
+  get allDown() {
+    return this.players.every((p) => p.dead);
+  }
+
+  nearestPlayer(from: Vec): Player {
+    let best = this.players[0];
+    let bd = Infinity;
+    for (const p of this.players) {
+      if (p.dead) continue;
+      const d = dist(p, from);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  get lead(): Player {
+    const p = this.players[this.leadIdx] ?? this.players[0];
+    if (!p.dead) return p;
+    return this.players.find((q) => !q.dead) ?? p;
+  }
+
   /** Fresh run: Lofi and the Cub at their start points, nothing scheduled. */
   reset() {
     this.enemies = [];
     this.shards = [];
+    this.heals = [];
     this.timers = [];
     this.bossTimer = null;
     this.clock = 0;
@@ -128,12 +201,14 @@ export class Arena implements World {
     this.focusT = 0;
     this.bossWake = -1;
     this.cine = null;
-    this.lock = null;
-    this.lockSeen.clear();
     this.wantsRestart = false;
     this.act = null;
+    this.leadIdx = 0;
     this.fx.reset();
-    this.player = new Player(this, PLAYER_START.x, PLAYER_START.z);
+    // Two players start side by side, a little apart, with the Yeti behind them.
+    const gap = this.coop ? m(70) : 0;
+    this.players = [new Player(this, PLAYER_START.x - gap, PLAYER_START.z, 0)];
+    if (this.coop) this.players.push(new Player(this, PLAYER_START.x + gap, PLAYER_START.z, 1));
     this.cub = new Cub(this, CUB_START.x, CUB_START.z);
   }
 
@@ -225,7 +300,7 @@ export class Arena implements World {
     for (let tries = 0; tries < 40; tries++) {
       const p = { x: rand(BOUNDS.minX + m(60), BOUNDS.maxX - m(60)), z: rand(ARENA.margin + m(100), BOUNDS.maxZ - m(40)) };
       // Close enough to arrive on screen quickly, far enough to be fair.
-      const d = dist(p, this.player);
+      const d = dist(p, this.nearestPlayer(p));
       if (d < m(360) || (d > m(950) && tries < 30)) continue;
       if (this.obstacles.some((o) => dist(p, o) < o.r + m(80))) continue;
       return p;
@@ -263,6 +338,8 @@ export class Arena implements World {
     }
     if (this.pending > 0 || this.enemies.length > 0) return;
     this.state = "between";
+    // 2 players: a Lofi who went down gets back up when the room is clear.
+    for (const p of this.players) if (p.dead) this.revivePlayer(p, 0.4);
     if (this.quiet) return;
     // The state guards fix a bug the 2D game has: Lofi can still be killed between waves by a
     // shard already in the air, and the timer would then flip the lost run back to "fight".
@@ -289,13 +366,12 @@ export class Arena implements World {
    * Where Lofi's attacks go: at the lock-on target if there is one, else where the camera faces on
    * the ground, snapped to the nearest targetable enemy inside the assist cone (the 2D gamepad assist).
    */
-  aimDir(): Vec {
-    const p = this.player;
-    if (this.lock && this.lock.targetable) {
-      const d = norm(this.lock.x - p.x, this.lock.z - p.z);
+  aimDir(p: Player = this.player): Vec {
+    if (p.lock && p.lock.targetable) {
+      const d = norm(p.lock.x - p.x, p.lock.z - p.z);
       if (d.x || d.z) return d;
     }
-    let dir = this.view.forward();
+    let dir = this.coop ? this.bodyDir(p) : this.view.forward();
     let best: Enemy | null = null;
     let bestScore = Infinity;
     const base = Math.atan2(dir.z, dir.x);
@@ -318,17 +394,24 @@ export class Arena implements World {
     return dir;
   }
 
-  faceDir(): Vec | null {
-    if (this.view.firstPerson()) return this.view.forward();
-    if (this.lock && this.lockable(this.lock)) {
-      const d = norm(this.lock.x - this.player.x, this.lock.z - this.player.z);
+  faceDir(p: Player = this.player): Vec | null {
+    if (!this.coop && this.view.firstPerson()) return this.view.forward();
+    if (p.lock && this.lockable(p.lock)) {
+      const d = norm(p.lock.x - p.x, p.lock.z - p.z);
       if (d.x || d.z) return d;
     }
     return null;
   }
 
   heelAhead() {
-    return this.view.firstPerson();
+    return !this.coop && this.view.firstPerson();
+  }
+
+  /** 2 players: a Lofi aims where they are running, or where they face when standing still. */
+  private bodyDir(p: Player): Vec {
+    const mv = p.moveInput;
+    if (Math.hypot(mv.x, mv.z) > 0.2) return norm(mv.x, mv.z);
+    return { x: Math.cos(p.heading), z: Math.sin(p.heading) };
   }
 
   private lockable(e: Enemy) {
@@ -342,18 +425,17 @@ export class Arena implements World {
    * nearest enemy not yet visited in this cycle; once every enemy has had its turn, the next press
    * releases the lock. (Visiting each once keeps the cycle predictable while enemies move around.)
    */
-  cycleLock() {
-    const p = this.player;
+  cycleLock(p: Player = this.player) {
     const list = this.enemies.filter((e) => this.lockable(e));
     if (!list.length) {
-      this.lock = null;
-      this.lockSeen.clear();
+      p.lock = null;
+      p.lockSeen.clear();
       return;
     }
     let next: Enemy | null = null;
-    if (!this.lock || !list.includes(this.lock)) {
-      this.lockSeen.clear();
-      const f = this.view.forward();
+    if (!p.lock || !list.includes(p.lock)) {
+      p.lockSeen.clear();
+      const f = this.coop ? this.bodyDir(p) : this.view.forward();
       const base = Math.atan2(f.z, f.x);
       let bestScore = Infinity;
       for (const e of list) {
@@ -367,7 +449,7 @@ export class Arena implements World {
     } else {
       let bd = Infinity;
       for (const e of list) {
-        if (this.lockSeen.has(e)) continue;
+        if (p.lockSeen.has(e)) continue;
         const d = dist(e, p);
         if (d < bd) {
           bd = d;
@@ -375,9 +457,9 @@ export class Arena implements World {
         }
       }
     }
-    this.lock = next;
-    if (next) this.lockSeen.add(next);
-    else this.lockSeen.clear();
+    p.lock = next;
+    if (next) p.lockSeen.add(next);
+    else p.lockSeen.clear();
     sfx.ui();
   }
 
@@ -425,16 +507,125 @@ export class Arena implements World {
     }
   }
 
-  hurtPlayer(dmg: number, from: Vec, kb: number) {
-    if (this.state === "won" || !this.player.hurt(dmg, from, kb)) return;
+  hurtPlayer(p: Player, dmg: number, from: Vec, kb: number) {
+    if (this.state === "won" || this.state === "lost" || !p.hurt(dmg, from, kb)) return;
     this.fx.shake(220, 0.012);
     this.fx.freeze(0.07);
-    this.fx.number({ x: this.player.x, y: m(110), z: this.player.z }, dmg, false, CSS.danger);
+    this.fx.number({ x: p.x, y: m(110), z: p.z }, dmg, false, CSS.danger);
     this.controls.rumble(220, 1, 0.6);
     sfx.hurt();
     this.combo = 0;
     this.hurtTick++;
-    if (this.player.dead) this.onLose();
+    if (p.dead) {
+      p.lock = null;
+      if (this.allDown) this.onLose();
+      else this.fx.say(() => ({ x: p.x, y: m(130), z: p.z }), `P${p.index + 1} DOWN · STAND CLOSE TO REVIVE`, CSS.snow, 2600, 20);
+    }
+  }
+
+  /** 2 players: stand next to a fallen partner for this long to get them back up. */
+  static readonly REVIVE_TIME = 2;
+  /** ...within this distance (meters). */
+  static readonly REVIVE_RANGE = m(110);
+
+  private revivePlayer(p: Player, frac: number) {
+    p.revive(frac);
+    this.fx.ring(p.x, p.z, m(90), COLOR.gold, 420, 10);
+    this.fx.snow(p.x, p.z, 18);
+    this.fx.say({ x: p.x, y: m(130), z: p.z }, `P${p.index + 1} IS BACK!`, CSS.gold, 1200);
+    sfx.clear();
+  }
+
+  plantHeal(x: number, z: number) {
+    const H = TUNE.heal;
+    this.heals = [{ x, z, r: H.radius, t: 0, shown: new Map(), beat: 0 }];
+    this.fx.ring(x, z, H.radius, COLOR.heal, 500, 12);
+    this.fx.snow(x, z, 24);
+    sfx.clear();
+  }
+
+  /** Heal whoever stands in a circle; a fallen Lofi in it gets back up on their own, slowly. */
+  private updateHeals(dt: number) {
+    if (!this.heals.length) return;
+    const H = TUNE.heal;
+    this.heals = this.heals.filter((h) => {
+      h.t += dt;
+      h.beat -= dt;
+      const pulse = h.beat <= 0;
+      if (pulse) {
+        h.beat = 1;
+        this.fx.ring(h.x, h.z, h.r * 0.9, COLOR.heal, 700, 6);
+      }
+      const inside = (a: Actor) => Math.hypot(a.x - h.x, a.z - h.z) <= h.r + a.r * 0.5;
+      const actors: Actor[] = [...this.players, this.cub];
+      for (const a of actors) {
+        if (!inside(a)) continue;
+        if (a instanceof Player && a.dead) {
+          if (this.coop && this.state !== "lost") {
+            a.reviveK += dt / (Arena.REVIVE_TIME * 1.5);
+            if (a.reviveK >= 1) this.revivePlayer(a, 0.5);
+          }
+          continue;
+        }
+        if (a === this.cub && this.cub.down) continue;
+        const before = a.hp;
+        a.hp = Math.min(a.maxHp, a.hp + H.perSec * dt);
+        h.shown.set(a, (h.shown.get(a) ?? 0) + (a.hp - before));
+      }
+      if (pulse) {
+        for (const [a, n] of h.shown) {
+          if (n >= 1) this.fx.number({ x: a.x, y: m(120), z: a.z }, Math.round(n), false, CSS.heal);
+        }
+        h.shown.clear();
+      }
+      return h.t < H.time;
+    });
+  }
+
+  /** 2 players: the two Lofis can't get further apart than this (meters), so the shared camera stays close. */
+  static readonly TETHER = 12.5;
+
+  /** Pull two Lofis that are too far apart back toward each other (a Yeti Toss in flight is left alone). */
+  private tether() {
+    if (!this.coop) return;
+    const [a, b] = this.players;
+    if (a.dead || b.dead) return;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const d = Math.hypot(dx, dz);
+    const over = d - Arena.TETHER;
+    if (over <= 0) return;
+    const nx = dx / d;
+    const nz = dz / d;
+    const free = (p: Player) => p.state !== "tossed" && p.state !== "grabbed";
+    const ka = free(a) ? (free(b) ? 0.5 : 1) : 0;
+    const kb = free(b) ? 1 - ka : 0;
+    a.x += nx * over * ka;
+    a.z += nz * over * ka;
+    b.x -= nx * over * kb;
+    b.z -= nz * over * kb;
+    // Kill the velocity that pulls them apart, so it reads as a wall and not as jitter.
+    for (const [p, s] of [[a, -1], [b, 1]] as const) {
+      const out = (p.vx * nx + p.vz * nz) * s;
+      if (out > 0) {
+        p.vx -= nx * out * s;
+        p.vz -= nz * out * s;
+      }
+    }
+  }
+
+  /** 2 players: a standing Lofi close to a fallen one fills their revive meter. */
+  private updateRevives(dt: number) {
+    if (!this.coop || this.state === "lost" || this.state === "won") return;
+    for (const p of this.players) {
+      if (!p.dead) continue;
+      const helper = this.players.some((q) => q !== p && !q.dead && dist(q, p) < Arena.REVIVE_RANGE);
+      // (A healing circle fills the meter on its own: see updateHeals. No decay while in one.)
+      const healing = this.heals.some((h) => Math.hypot(p.x - h.x, p.z - h.z) <= h.r);
+      if (helper) p.reviveK += dt / Arena.REVIVE_TIME;
+      else if (!healing) p.reviveK = Math.max(0, p.reviveK - dt * 0.5);
+      if (p.reviveK >= 1) this.revivePlayer(p, 0.5);
+    }
   }
 
   hurtCub(dmg: number, from: Vec, kb: number) {
@@ -474,16 +665,21 @@ export class Arena implements World {
   private onLose() {
     this.state = "lost";
     this.fx.slowmo(0.25, 1.4);
-    this.banner("LOFI IS DOWN", "Press A / Enter to try again", true);
+    this.banner(this.coop ? "BOTH LOFIS ARE DOWN" : "LOFI IS DOWN", "Press A / Enter to try again", true);
   }
 
   // ---------------------------------------------------------------- loop
 
-  /** One fixed simulation step (STEP seconds of real time). */
-  tick(a: Actions) {
+  /**
+   * One fixed simulation step (STEP seconds of real time). `input` is one set of actions per Lofi
+   * (a single set drives P1; a missing P2 set means P2 does nothing this step).
+   */
+  tick(input: Actions | Actions[]) {
+    const acts = Array.isArray(input) ? input : [input];
+    const a = acts[0];
     const realDt = STEP;
     this.ticks++;
-    this.player.savePrev();
+    for (const p of this.players) p.savePrev();
     this.cub.savePrev();
     for (const e of this.enemies) e.savePrev();
     for (const sh of this.shards) {
@@ -493,23 +689,27 @@ export class Arena implements World {
 
     // Camera-relative movement: the stick's forward is the camera's forward on the ground.
     const f = this.view.forward();
-    a.move = { x: -f.z * a.stick.x + f.x * a.stick.y, z: f.x * a.stick.x + f.z * a.stick.y };
+    for (const ac of acts) ac.move = { x: -f.z * ac.stick.x + f.x * ac.stick.y, z: f.x * ac.stick.x + f.z * ac.stick.y };
+    // Confirm from any player skips the scripted moments and restarts after a win / loss.
+    const confirm = acts.some((ac) => ac.confirm);
     if (this.cine) {
       this.cine.t += realDt;
       const locked = this.cine.locksInput;
       // "Skippable with confirm."
-      if (this.cine.t >= this.cine.dur || (locked && a.confirm && this.cine.t > 0.3)) this.cine = null;
+      if (this.cine.t >= this.cine.dur || (locked && confirm && this.cine.t > 0.3)) this.cine = null;
       if (locked) {
         // Lofi waits while the camera is away (this step too, so the skip press is not also a dodge).
-        a.move = { x: 0, z: 0 };
-        a.light = a.heavy = a.dodge = a.toss = a.order = a.lock = false;
+        for (const ac of acts) {
+          ac.move = { x: 0, z: 0 };
+          ac.light = ac.heavy = ac.dodge = ac.toss = ac.order = ac.lock = false;
+        }
       }
     }
     this.act = a;
 
     // "Skippable with confirm": the scripted slow moments (ROOM CLEAR, the boss breaking, its death,
     // defeat) end early on confirm, and ROOM CLEAR goes straight to the boss.
-    if (a.confirm && this.fx.slowAge > 0.35 && (this.state === "fight" || this.state === "between")) {
+    if (confirm && this.fx.slowAge > 0.35 && (this.state === "fight" || this.state === "between")) {
       this.fx.endSlowmo();
       if (this.cine && this.cine.kind === "clear") this.cine = null;
       if (this.bossTimer) this.bossTimer.at = this.clock;
@@ -525,7 +725,7 @@ export class Arena implements World {
       }
     }
 
-    if ((this.state === "won" || this.state === "lost") && a.confirm && this.fx.timeScale > 0.9) {
+    if ((this.state === "won" || this.state === "lost") && confirm && this.fx.timeScale > 0.9) {
       this.wantsRestart = true;
       return;
     }
@@ -539,17 +739,24 @@ export class Arena implements World {
     const dt = realDt * this.fx.timeScale;
     if (this.state === "fight" || this.state === "between") this.elapsed += realDt;
 
-    // Commands to the Yeti.
-    if (!this.player.dead) {
-      if (a.toss) this.cub.tryToss(this.aimDir());
-      if (a.order) {
+    // Commands to the Yeti. In 2-player mode whoever calls it last is the one it stays with.
+    this.players.forEach((p, i) => {
+      const ac = acts[i];
+      if (!ac || p.dead) return;
+      if (ac.toss && this.cub.tryToss(this.aimDir(p), p)) this.leadIdx = i;
+      if (ac.order) {
         this.cub.cycleOrder();
+        this.leadIdx = i;
         sfx.ui();
       }
-      if (a.lock) this.cycleLock();
-    }
+      if (ac.lock) this.cycleLock(p);
+      if (ac.heal && this.cub.tryHeal(p)) this.leadIdx = i;
+    });
 
-    this.player.update(dt, a);
+    this.players.forEach((p, i) => p.update(dt, acts[i] ?? IDLE));
+    this.tether();
+    this.updateRevives(dt);
+    this.updateHeals(dt);
     this.cub.update(dt);
     for (const e of this.enemies) e.update(dt);
     this.updateShards(dt);
@@ -560,9 +767,11 @@ export class Arena implements World {
     this.enemies = this.enemies.filter((e) => !e.dead);
     this.kills += before - this.enemies.length;
     if (before !== this.enemies.length) this.checkWaveDone();
-    if (this.lock && !this.lockable(this.lock)) {
-      this.lock = null;
-      this.lockSeen.clear();
+    for (const p of this.players) {
+      if (p.lock && !this.lockable(p.lock)) {
+        p.lock = null;
+        p.lockSeen.clear();
+      }
     }
 
     this.comboT -= dt;
@@ -576,7 +785,6 @@ export class Arena implements World {
   }
 
   private updateShards(dt: number) {
-    const p = this.player;
     const c = this.cub;
     const R = TUNE.shard.radius;
     this.shards = this.shards.filter((sh) => {
@@ -586,8 +794,9 @@ export class Arena implements World {
       let gone = sh.life <= 0 || sh.x < 0 || sh.x > ARENA.w || sh.z < 0 || sh.z > ARENA.h;
       if (!gone && this.obstacles.some((o) => dist(sh, o) < o.r + R)) gone = true;
       if (!gone && sh.owner === "enemy") {
-        if (!p.invulnerable && dist(sh, p) < p.r + R) {
-          this.hurtPlayer(TUNE.enemy.archer.dmg, { x: sh.x - sh.vx, z: sh.z - sh.vz }, m(260));
+        const p = this.players.find((q) => !q.invulnerable && dist(sh, q) < q.r + R);
+        if (p) {
+          this.hurtPlayer(p, TUNE.enemy.archer.dmg, { x: sh.x - sh.vx, z: sh.z - sh.vz }, m(260));
           gone = true;
         } else if (!c.down && dist(sh, c) < c.r + R) {
           this.hurtCub(TUNE.enemy.archer.dmg, { x: sh.x - sh.vx, z: sh.z - sh.vz }, m(200));
@@ -612,9 +821,8 @@ export class Arena implements World {
 
   /** Push overlapping bodies apart and out of pillars. */
   private separate() {
-    const p = this.player;
     const bodies: Actor[] = [];
-    if (p.state !== "dodge" && p.state !== "tossed" && p.state !== "grabbed" && !p.dead) bodies.push(p);
+    for (const p of this.players) if (p.state !== "dodge" && p.state !== "tossed" && p.state !== "grabbed" && !p.dead) bodies.push(p);
     if (!this.cub.down && this.cub.state !== "throw") bodies.push(this.cub);
     for (const e of this.enemies) if (e.solid && e.targetable) bodies.push(e);
 
@@ -636,7 +844,7 @@ export class Arena implements World {
         b.z += nz * overlap * (a.mass / total);
       }
     }
-    const all: Actor[] = [p, this.cub, ...this.enemies];
+    const all: Actor[] = [...this.players, this.cub, ...this.enemies];
     for (const a of all) {
       if (a.y > m(20)) continue;
       for (const o of this.obstacles) {

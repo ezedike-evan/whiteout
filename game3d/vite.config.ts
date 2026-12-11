@@ -5,7 +5,8 @@ import { defineConfig } from "vite";
 // base "./" makes the built game work from any folder of a static host (judges just click a link).
 export default defineConfig({
   base: "./",
-  server: { port: 5200, strictPort: true, host: true, hmr: process.env.NO_HMR ? false : undefined },
-  preview: { port: 5200, strictPort: true, host: true },
+  // allowedHosts: true lets tunnel URLs (localhost.run, ngrok, cloudflared) reach the server.
+  server: { port: 5200, strictPort: true, host: true, allowedHosts: true, hmr: process.env.NO_HMR ? false : undefined },
+  preview: { port: 5200, strictPort: true, host: true, allowedHosts: true },
   build: { target: "es2022", chunkSizeWarningLimit: 2000 },
 });

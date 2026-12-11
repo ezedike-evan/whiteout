@@ -38,7 +38,7 @@ export class Enemy extends Actor implements EnemyView {
     this.solid = false;
     this.sy = 0;
     // Come in facing Lofi.
-    const p = world.player;
+    const p = world.nearestPlayer({ x, z });
     this.heading = this.pHeading = Math.atan2(p.z - z, p.x - x);
   }
 
@@ -46,9 +46,9 @@ export class Enemy extends Actor implements EnemyView {
     return this.state !== "spawn" && this.state !== "dying" && !this.dead;
   }
 
-  /** Who to go after: Lofi, unless the Cub is much closer. */
+  /** Who to go after: the nearest Lofi, unless the Cub is much closer. */
   private pickTarget(): Actor {
-    const p = this.world.player;
+    const p = this.world.nearestPlayer(this);
     const c = this.world.cub;
     if (!c.down && dist(this, c) < dist(this, p) * 0.55) return c;
     return p;
@@ -174,12 +174,15 @@ export class Enemy extends Actor implements EnemyView {
       this.sx = 0.85;
       this.sy = 1.15;
       if (!this.dealt) {
-        const p = this.world.player;
         const c = this.world.cub;
-        if (dist(this, p) < this.r + p.r + m(8) && !p.invulnerable) {
-          this.world.hurtPlayer(I.dmg, this, m(380));
-          this.dealt = true;
-        } else if (!c.down && dist(this, c) < this.r + c.r + m(8)) {
+        for (const p of this.world.players) {
+          if (dist(this, p) < this.r + p.r + m(8) && !p.invulnerable) {
+            this.world.hurtPlayer(p, I.dmg, this, m(380));
+            this.dealt = true;
+            break;
+          }
+        }
+        if (!this.dealt && !c.down && dist(this, c) < this.r + c.r + m(8)) {
           this.world.hurtCub(I.dmg, this, m(300));
           this.dealt = true;
         }
@@ -201,7 +204,7 @@ export class Enemy extends Actor implements EnemyView {
   // Archer: keeps its distance, draws a line, fires a shard.
   private updateArcher(dt: number) {
     const A = TUNE.enemy.archer;
-    const p = this.world.player;
+    const p = this.world.nearestPlayer(this);
     const d = dist(this, p);
     if (this.state === "chase") {
       const away = norm(this.x - p.x, this.z - p.z);
@@ -300,9 +303,8 @@ export class Enemy extends Actor implements EnemyView {
     fx.shake(240, 0.014);
     sfx.slam();
     const inside = (a: Actor) => dist(a, this) <= R;
-    const p = this.world.player;
     const c = this.world.cub;
-    if (inside(p)) this.world.hurtPlayer(B.dmg, this, B.kb);
+    for (const p of this.world.players) if (!p.dead && inside(p)) this.world.hurtPlayer(p, B.dmg, this, B.kb);
     if (!c.down && inside(c)) this.world.hurtCub(B.dmg, this, B.kb);
   }
 }

@@ -29,11 +29,44 @@ Open http://localhost:5200. Click the game so the mouse can turn the camera.
 | Dodge roll | A | Space |
 | Yeti throws you | RB | E |
 | Yeti order (attack / guard / follow) | LB | Q |
+| Yeti heal circle (heals anyone standing in it) | LT | R |
 | First / third person | L3 | C |
 | Lock on | R3 | Tab |
 | Pause | START | Esc |
 
-Shortcuts: `?boss` jumps to RIMEJAW, `?wave=3` starts at wave 3, `?fps` shows the frame rate.
+### 2 players
+
+Pick **2 PLAYERS** on the title screen (up / down, then Enter or A). Then each player presses a button on
+their own controller, or on their half of the keyboard, to join: the first one in is P1, the second P2. Each
+player controls only the device they joined with. Esc goes back.
+
+Two Lofis share one screen: the second one wears pink, and the camera follows both and zooms out as they
+spread apart. Either player can call the Yeti. If one of you goes down, stand next to them for two seconds
+to get them back up (a heal circle also does it, slowly, and everyone gets back up when a wave is cleared).
+The run ends only when both are down.
+
+| Action | P1 | P2 |
+|---|---|---|
+| Move | WASD | Arrow keys |
+| Attack | F (or left click) | J (or Numpad 1) |
+| Heavy | G (or right click) | K (or Numpad 2) |
+| Dodge roll | Space / Left Shift | L / Right Shift (or Numpad 0) |
+| Yeti throws you | E | I (or Numpad 3) |
+| Yeti order | Q | U |
+| Yeti heal | T | H |
+| Lock on | R | O |
+
+Controllers use the 1-player button layout. Esc or START pauses for both.
+
+In 1-player mode the controller that starts the game owns Lofi; other controllers are ignored.
+
+### Changing the controls
+
+Pause → **CONTROLS**: pick an action and press the new key or button. There are pages for the 1-player
+keyboard, each half of the shared keyboard, and controllers. A key that is already used swaps with the old
+one. Changes are saved in the browser. Pause → **EXIT TO TITLE** leaves the run.
+
+Shortcuts: `?boss` jumps to RIMEJAW, `?wave=3` starts at wave 3, `?coop` opens on 2 players, `?fps` shows the frame rate.
 
 ## What's in here
 

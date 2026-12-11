@@ -62,7 +62,7 @@ try {
   check(await js("return window.__e.hp < 9999"), "the toss / slam damaged the imp in its path");
 
   // Death shows third-person.
-  await js("g.debug.god = false; p.iframes = 0; a.hurtPlayer(999, { x: p.x, z: p.z - 1 }, 5); return true;");
+  await js("g.debug.god = false; p.iframes = 0; a.hurtPlayer(p, 999, { x: p.x, z: p.z - 1 }, 5); return true;");
   await steps(15);
   check(await js("return p.dead && g.state === 'lost' && !g.rig.firstPerson()"), "defeat shows in third-person");
 

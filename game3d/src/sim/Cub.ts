@@ -6,6 +6,7 @@ import { dirOf, dist, norm, pick, type Vec } from "../core/math";
 import { sfx } from "../core/Sfx";
 import { Actor } from "./Actor";
 import type { Enemy } from "./Enemy";
+import type { Player } from "./Player";
 import type { CubState, CubView, Order } from "./views";
 import type { World } from "./World";
 
@@ -20,6 +21,7 @@ export const LINES = {
   guard: ["Got your back.", "Nobody touches you.", "Staying close."],
   follow: ["Right behind you.", "Lead the way.", "Following!"],
   toss: ["Up you go!", "YEET!", "Fly, Lofi!"],
+  heal: ["Heal up!", "Stand in the glow!", "Patch up here!"],
   revive: ["I'm back!", "Ow. Okay. Back in it."],
   lowHp: ["Hang on, Lofi!", "Careful!"],
   down: ["Ugh..."],
@@ -42,6 +44,8 @@ export class Cub extends Actor implements CubView {
   t = 0;
   private atkCd = 0;
   tossCd = 0;
+  /** Seconds until the healing circle is ready again (0 = ready). */
+  healCd = 0;
   reviveT = 0;
   /** Brief hit immunity so multi-hit attacks (spike lines) can't shred it in one go. */
   private hurtCd = 0;
@@ -61,8 +65,9 @@ export class Cub extends Actor implements CubView {
     return this.state === "down";
   }
 
-  get canToss() {
-    return !this.down && this.tossCd <= 0 && this.world.player.tossable;
+  /** Whether the Yeti can throw this Lofi right now (default: the one it stays with). */
+  canToss(p: Player = this.world.lead) {
+    return !this.down && this.tossCd <= 0 && p.tossable;
   }
 
   bark(kind: keyof typeof LINES, force = false) {
@@ -90,10 +95,9 @@ export class Cub extends Actor implements CubView {
     if (!this.down) this.bark(o, true);
   }
 
-  /** Grab Lofi and throw them along `dir`. Returns false if not possible right now. */
-  tryToss(dir: Vec): boolean {
-    if (!this.canToss) return false;
-    const p = this.world.player;
+  /** Grab this Lofi and throw them along `dir`. Returns false if not possible right now. */
+  tryToss(dir: Vec, p: Player = this.world.player): boolean {
+    if (!this.canToss(p)) return false;
     // Snap behind Lofi with a dash trail so the grab reads instantly.
     const fromX = this.x;
     const fromZ = this.z;
@@ -119,6 +123,17 @@ export class Cub extends Actor implements CubView {
     return true;
   }
 
+  /** Plant a healing circle under this Lofi. Returns false if not possible right now. */
+  tryHeal(p: Player): boolean {
+    if (this.down || this.healCd > 0) return false;
+    this.healCd = TUNE.heal.cd;
+    this.world.plantHeal(p.x, p.z);
+    // Turn to it, so the call reads as the Yeti's.
+    this.faceNow(norm(p.x - this.x, p.z - this.z));
+    this.bark("heal", true);
+    return true;
+  }
+
   hurt(dmg: number, from: Vec, kb: number) {
     if (this.down || this.state === "throw" || this.hurtCd > 0) return false;
     this.hurtCd = 0.45;
@@ -141,22 +156,24 @@ export class Cub extends Actor implements CubView {
     this.flash = Math.max(0, this.flash - dt);
     this.atkCd = Math.max(0, this.atkCd - dt);
     this.tossCd = Math.max(0, this.tossCd - dt);
+    this.healCd = Math.max(0, this.healCd - dt);
     this.hurtCd = Math.max(0, this.hurtCd - dt);
     this.sayCd = Math.max(0, this.sayCd - dt);
-    const p = this.world.player;
-
-    if (!this.warnedLow && p.hp > 0 && p.hp < p.maxHp * 0.3) {
+    // Warn when any Lofi still standing is low.
+    let lowest = 1;
+    for (const q of this.world.players) if (!q.dead) lowest = Math.min(lowest, q.hp / q.maxHp);
+    if (!this.warnedLow && lowest < 0.3) {
       this.warnedLow = true;
       this.bark("lowHp", true);
     }
-    if (p.hp > p.maxHp * 0.5) this.warnedLow = false;
+    if (lowest > 0.5) this.warnedLow = false;
 
     switch (this.state) {
       case "down": {
         this.friction(dt, m(1800));
         this.sy = 0.8;
         // Standing next to the Cub revives it faster.
-        const near = dist(this, p) < m(90) && !p.dead;
+        const near = this.world.players.some((q) => !q.dead && dist(this, q) < m(90));
         this.reviveT -= dt * (near ? 2.5 : 1);
         if (this.reviveT <= 0) {
           this.state = "move";
@@ -187,7 +204,7 @@ export class Cub extends Actor implements CubView {
   }
 
   private pickTarget(): Enemy | null {
-    const p = this.world.player;
+    const p = this.world.lead;
     const live = this.world.enemies.filter((e) => e.targetable);
     if (this.order === "follow" || live.length === 0) return null;
     if (this.order === "guard") {
@@ -225,7 +242,7 @@ export class Cub extends Actor implements CubView {
   }
 
   private updateMove(dt: number) {
-    const p = this.world.player;
+    const p = this.world.lead;
     if (!this.target || !this.target.targetable || this.t > 0.5) {
       this.target = this.pickTarget();
       this.t = 0;
@@ -249,7 +266,7 @@ export class Cub extends Actor implements CubView {
       // 3D: on Lofi's LEFT in third-person, because the camera looks over the right shoulder and
       // the Cub would stand in the middle of the view. In first-person: beside and a little ahead
       // on the right, so the Yeti stays in view.
-      const aim = this.world.aimDir();
+      const aim = this.world.aimDir(p);
       const side = this.order === "guard" ? 0.6 : 1;
       const right = { x: -aim.z, z: aim.x };
       let hx: number;

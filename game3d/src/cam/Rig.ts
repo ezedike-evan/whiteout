@@ -19,6 +19,12 @@ import { BOSS_SPAWN, BOUNDS, CAM_BOUNDS, PILLARS, RIM } from "../world/layout";
 const PILLAR_TOP = 4.2;
 const TITLE_RADIUS = 6.6;
 
+/**
+ * 2-player shared camera: looks north from high behind, at the middle of the two Lofis, and pulls
+ * back as they spread apart. Distance limits in meters; pitch in radians (looking down).
+ */
+const COOP = { near: 7, far: 13, spreadK: 0.55, pitch: 0.74, pitchMax: 1.12, aim: 0.9 } as const;
+
 export class CamRig implements ViewLink {
   readonly camera = new THREE.PerspectiveCamera(CAM.fov, 16 / 9, CAM.near, CAM.far);
   yaw = -Math.PI / 2;
@@ -45,6 +51,12 @@ export class CamRig implements ViewLink {
   private v0 = new THREE.Vector3();
   private v1 = new THREE.Vector3();
   private v2 = new THREE.Vector3();
+  /** 2-player camera state. */
+  private coopOn = false;
+  private coopReady = false;
+  private coopFollow = new THREE.Vector3();
+  private coopDist: number = COOP.near;
+  private coopPitch: number = COOP.pitch;
 
   constructor() {
     this.camera.rotation.order = "YXZ";
@@ -62,7 +74,7 @@ export class CamRig implements ViewLink {
 
   /** True when Lofi's body should not be drawn: first-person, or the camera is pressed right against them. */
   get hideLofi() {
-    return this.fpK > 0.5 || this.boom < 0.95;
+    return !this.coopOn && (this.fpK > 0.5 || this.boom < 0.95);
   }
 
   /** True when the first-person arms should be drawn. */
@@ -78,6 +90,7 @@ export class CamRig implements ViewLink {
     this.followReady = false;
     this.holdThird = 0;
     this.cineK = 0;
+    this.coopReady = false;
   }
 
   /**
@@ -92,6 +105,10 @@ export class CamRig implements ViewLink {
     const playing = screen === "play" && !paused;
     const cine = arena.cine;
     const free = playing && !(cine && cine.locksInput);
+    // 2 players share one camera that turns on its own: no mouse / stick look, no first-person.
+    const coop = arena.coop && screen === "play";
+    this.coopOn = coop;
+    if (coop) this.yaw = -Math.PI / 2;
 
     // ---- which view ----
     this.mode = settings.camMode;
@@ -99,11 +116,11 @@ export class CamRig implements ViewLink {
     if (tossing) this.holdThird = 0.45;
     else this.holdThird = Math.max(0, this.holdThird - dt);
     const bossCine = !!cine && cine.kind === "boss";
-    this.first = screen === "play" && this.mode === "first" && !p.dead && !tossing && this.holdThird <= 0 && !bossCine;
+    this.first = screen === "play" && !coop && this.mode === "first" && !p.dead && !tossing && this.holdThird <= 0 && !bossCine;
     this.fpK = approach(this.fpK, this.first ? 1 : 0, dt / 0.18);
 
     // ---- look input ----
-    if (free) {
+    if (free && !coop) {
       const s = settings.sens;
       const inv = settings.invertY ? -1 : 1;
       this.yaw += look.mouseX * CAM.mouseRad * s + (look.rateX * CAM.stickRad + look.keyX * CAM.keyRad) * s * dt;
@@ -113,7 +130,7 @@ export class CamRig implements ViewLink {
     // Lock-on: keep Lofi and the target framed.
     const lock = arena.lock;
     let want: number = CAM.dist;
-    if (playing && lock) {
+    if (playing && lock && !coop) {
       // (Not while the target is on top of Lofi: RIMEJAW's leap shadow sits exactly on them, and
       // there is no direction to turn to.)
       const ldx = lock.x - p.x;
@@ -124,12 +141,12 @@ export class CamRig implements ViewLink {
     }
     // Boss death: turn to watch it come apart.
     const boss = arena.boss;
-    if (playing && boss && boss.bs === "dying" && !boss.dead) {
+    if (playing && !coop && boss && boss.bs === "dying" && !boss.dead) {
       this.yaw += angleDiff(this.yaw, Math.atan2(boss.z - p.z, boss.x - p.x)) * damp(3.5, dt);
       want *= 1.3;
     }
     // Defeat: drift around Lofi.
-    if (screen === "play" && p.dead) {
+    if (screen === "play" && !coop && p.dead) {
       this.yaw += 0.22 * dt;
       this.pitch += (0.5 - this.pitch) * damp(2, dt);
       want = 6.2;
@@ -181,6 +198,7 @@ export class CamRig implements ViewLink {
     fx.shakeAngles(hfov, vfov, this.shake);
     if (paused) this.shake.yaw = this.shake.pitch = 0;
     cam.rotation.set(-this.pitch + this.shake.pitch, -this.yaw - Math.PI / 2 + this.shake.yaw, 0);
+    if (coop) this.coopPose(dt, arena, alpha);
 
     // ---- scripted poses blended over the gameplay pose ----
     this.cineK = approach(this.cineK, cine && cine.kind === "boss" ? 1 : 0, dt / (cine ? 0.5 : 0.45));
@@ -219,7 +237,7 @@ export class CamRig implements ViewLink {
     }
 
     // ---- field of view: a kick on the dodge (the first-person dodge is a dash, not a spin) ----
-    const kickWant = p.state === "dodge" ? (this.fpK > 0.5 ? CAM.fovKick : 3) * Math.sin(Math.PI * clamp(p.t / TUNE.player.dodgeTime, 0, 1)) : 0;
+    const kickWant = !coop && p.state === "dodge" ? (this.fpK > 0.5 ? CAM.fovKick : 3) * Math.sin(Math.PI * clamp(p.t / TUNE.player.dodgeTime, 0, 1)) : 0;
     this.kick += (kickWant - this.kick) * damp(22, dt);
     const fov = CAM.fov + this.kick;
     if (Math.abs(fov - this.fov) > 0.01) {
@@ -228,6 +246,47 @@ export class CamRig implements ViewLink {
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();
+  }
+
+  /** 2 players: frame both Lofis (the ones still standing, if any) from high behind, looking north. */
+  private coopPose(dt: number, arena: Arena, alpha: number) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    const standing = arena.players.some((q) => !q.dead);
+    for (const q of arena.players) {
+      if (standing && q.dead) continue;
+      const x = q.renderX(alpha);
+      const z = q.renderZ(alpha);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    // Depth on screen is foreshortened: spread along z counts for more than along x.
+    const spread = Math.max(maxX - minX, (maxZ - minZ) * 1.6);
+    const want = clamp(COOP.near + spread * COOP.spreadK, COOP.near, COOP.far) * (standing ? 1 : 0.8);
+    if (!this.coopReady) {
+      this.coopReady = true;
+      this.coopFollow.set(cx, 0, cz);
+      this.coopDist = want;
+      this.coopPitch = COOP.pitch;
+    } else {
+      this.coopFollow.lerp(this.v0.set(cx, 0, cz), damp(6, dt));
+      this.coopDist += (want - this.coopDist) * damp(2.5, dt);
+    }
+    // Near the south cliffs the camera would end up inside them: look more steeply down instead.
+    const room = CAM_BOUNDS.maxZ + 2 - this.coopFollow.z;
+    const d = this.coopDist;
+    let pitch: number = COOP.pitch;
+    if (d * Math.cos(pitch) > room) pitch = Math.min(COOP.pitchMax, Math.acos(clamp(room / d, 0, 1)));
+    this.coopPitch += (pitch - this.coopPitch) * damp(4, dt);
+    const f = this.coopFollow;
+    this.camera.position.set(f.x, COOP.aim + Math.sin(this.coopPitch) * d, f.z + Math.cos(this.coopPitch) * d);
+    this.camera.rotation.set(-this.coopPitch + this.shake.pitch, this.shake.yaw, 0);
   }
 
   /**

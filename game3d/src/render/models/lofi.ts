@@ -36,8 +36,15 @@ import {
 } from "./yeti-parts";
 
 const SNOW = COLOR.snow;
-const BLUE = COLOR.lofiBlue;
-const BLUE_DK = COLOR.lofiBlueDk;
+/** Suit trim (mask, mitts, boots). P1 wears blue; in 2-player mode P2 wears berry pink. */
+export interface LofiPalette {
+  trim: number;
+  trimDk: number;
+}
+export const LOFI_P1: LofiPalette = { trim: COLOR.lofiBlue, trimDk: COLOR.lofiBlueDk };
+export const LOFI_P2: LofiPalette = { trim: COLOR.lofiPink, trimDk: COLOR.lofiPinkDk };
+let BLUE: number = LOFI_P1.trim;
+let BLUE_DK: number = LOFI_P1.trimDk;
 const INK = COLOR.ink;
 const SHADE = COLOR.furShade;
 const DEG = Math.PI / 180;
@@ -76,9 +83,11 @@ function ring(theta: number, back: number, k = 1): [number, number, number] {
   return [Math.atan2(x, z) / DEG, Math.asin(y) / DEG, k];
 }
 
-let blueprint: RigBlueprint | null = null;
+const blueprints = new Map<LofiPalette, RigBlueprint>();
 
-function build(): RigBlueprint {
+function build(palette: LofiPalette): RigBlueprint {
+  BLUE = palette.trim;
+  BLUE_DK = palette.trimDk;
   const rig = new Rig();
   rig.bone("body", "root", [0, 0.5, 0]);
   rig.bone("torso", "body", BODY.c);
@@ -438,8 +447,12 @@ export class LofiModel implements Model<PlayerView> {
   private fallYaw = 0;
   private fallFront = false;
 
-  constructor() {
-    blueprint ??= build();
+  constructor(palette: LofiPalette = LOFI_P1) {
+    let blueprint = blueprints.get(palette);
+    if (!blueprint) {
+      blueprint = build(palette);
+      blueprints.set(palette, blueprint);
+    }
     this.rig = blueprint.spawn({ outline: OUTLINE.character });
     this.root = this.rig.root;
     this.pup = new Puppet(this.rig, { ankle: ANKLE, spinPivot: [0, 0.18, 0.08] });

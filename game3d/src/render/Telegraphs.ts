@@ -6,7 +6,7 @@
 import { COLOR, m, TUNE } from "../config";
 import { Boss } from "../sim/Boss";
 import { Enemy } from "../sim/Enemy";
-import type { Arena } from "../world/Arena";
+import { Arena } from "../world/Arena";
 import { ARROW_SHAFT, type Decals, type Walls } from "./Decals";
 
 const EMBER = COLOR.ember;
@@ -20,10 +20,23 @@ const LINE = 3;
 const shrink = (y: number) => 1 / (1 + y / m(140));
 
 export function drawShadows(arena: Arena, decals: Decals, alpha: number) {
-  const p = arena.player;
   const c = arena.cub;
-  let k = shrink(p.renderY(alpha));
-  decals.blob(p.renderX(alpha), p.renderZ(alpha), p.r * 1.35 * k, COLOR.night, 0.42 * k);
+  let k = 1;
+  for (const p of arena.players) {
+    k = shrink(p.renderY(alpha));
+    const x = p.renderX(alpha);
+    const z = p.renderZ(alpha);
+    decals.blob(x, z, p.r * 1.35 * k, COLOR.night, 0.42 * k);
+    if (!arena.coop) continue;
+    // 2 players: a ring in each player's color under their feet, so you always know which one is you.
+    const color = p.index === 1 ? COLOR.lofiPink : COLOR.lofiBlue;
+    if (!p.dead) decals.ring(x, z, p.r * 1.6, 0.07, color, 0.75 * k);
+    else {
+      // Fallen: the revive circle, filling as the partner stands in it.
+      decals.ring(x, z, Arena.REVIVE_RANGE, 0.06, color, 0.45);
+      if (p.reviveK > 0) decals.disc(x, z, Arena.REVIVE_RANGE, COLOR.gold, p.reviveK, 0.25, 0);
+    }
+  }
   k = shrink(c.renderY(alpha));
   decals.blob(c.renderX(alpha), c.renderZ(alpha), c.r * 1.35 * k, COLOR.night, 0.42 * k);
 
@@ -47,6 +60,15 @@ export function drawShadows(arena: Arena, decals: Decals, alpha: number) {
 }
 
 export function drawTelegraphs(arena: Arena, decals: Decals, walls: Walls, time: number, alpha: number) {
+  // The Yeti's healing circle: a soft mint pool with a low glowing wall, fading out at the end.
+  for (const h of arena.heals) {
+    const left = TUNE.heal.time - h.t;
+    const fade = Math.min(1, h.t / 0.25, left / 0.8);
+    const pulse = 0.85 + 0.15 * Math.sin(time * 5);
+    decals.disc(h.x, h.z, h.r, COLOR.heal, 1, 0.16 * fade * pulse, 0.85 * fade, m(5) * LINE);
+    decals.ring(h.x, h.z, h.r * (0.35 + 0.6 * ((time * 0.6) % 1)), 0.08, COLOR.heal, 0.5 * fade);
+    walls.circle(h.x, h.z, h.r, 0.7, COLOR.heal, 0.35 * fade);
+  }
   const pulse = 0.86 + 0.14 * Math.sin(time * 17);
 
   for (const e of arena.enemies) {

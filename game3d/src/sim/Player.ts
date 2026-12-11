@@ -36,9 +36,35 @@ export class Player extends Actor implements PlayerView {
   private tossTo: Vec = { x: 0, z: 0 };
   lastMove: Vec = { x: 0, z: -1 };
   moveInput: Vec = { x: 0, z: 0 };
+  /** This Lofi's lock-on target (3D). */
+  lock: Enemy | null = null;
+  /** Enemies already visited in the current lock-on cycle. */
+  readonly lockSeen = new Set<Enemy>();
+  /** 2-player mode: 0..1 progress of the partner standing close to revive this Lofi. */
+  reviveK = 0;
 
-  constructor(world: World, x: number, z: number) {
+  /** `index`: 0 = P1, 1 = P2. */
+  constructor(
+    world: World,
+    x: number,
+    z: number,
+    readonly index = 0,
+  ) {
     super(world, x, z, P.radius, P.hp);
+  }
+
+  /** Back on their feet (2-player revive) with `frac` of full health and a moment of safety. */
+  revive(frac: number) {
+    this.dead = false;
+    this.state = "free";
+    this.t = 0;
+    this.y = 0;
+    this.combo = 0;
+    this.vx = this.vz = 0;
+    this.hp = Math.max(1, Math.round(this.maxHp * frac));
+    this.iframes = 1.5;
+    this.reviveK = 0;
+    this.flash = HIT_FLASH;
   }
 
   get invulnerable() {
@@ -151,7 +177,7 @@ export class Player extends Actor implements PlayerView {
 
     // 2D: the sprite flipped toward the aim. 3D: face the camera's way in first-person or the
     // lock-on target; otherwise turn to where Lofi runs.
-    const face = this.world.faceDir();
+    const face = this.world.faceDir(this);
     if (face) this.faceToward(face, dt, TURN * 1.5);
     else if (moving) this.faceToward(a.move, dt, TURN);
 
@@ -169,7 +195,7 @@ export class Player extends Actor implements PlayerView {
     this.t = 0;
     this.bufLight = 0;
     this.hitSet.clear();
-    this.swingDir = this.world.aimDir();
+    this.swingDir = this.world.aimDir(this);
     this.faceNow(this.swingDir);
     sfx.swing(i === 2);
   }
@@ -226,7 +252,7 @@ export class Player extends Actor implements PlayerView {
     this.phase = "windup";
     this.t = 0;
     this.bufHeavy = 0;
-    this.swingDir = this.world.aimDir();
+    this.swingDir = this.world.aimDir(this);
     this.faceNow(this.swingDir);
   }
 

@@ -249,7 +249,7 @@ try {
   if (want("20")) {
     await boss();
     await bossIdle();
-    await js("g.debug.god = false; p.iframes = 0; a.hurtPlayer(999, { x: p.x, z: p.z - 1 }, 6); return true;");
+    await js("g.debug.god = false; p.iframes = 0; a.hurtPlayer(p, 999, { x: p.x, z: p.z - 1 }, 6); return true;");
     await b.waitFor("game.state === 'lost' && game.arena.fx.timeScale > 0.9", 60000, 15);
     await b.shot(`${OUT}/20-lose-screen.png`);
     made.push("20-lose-screen.png");

@@ -229,6 +229,38 @@
   top: 54px;
 }
 
+/* 2 players: the names read P1 / P2 in each player's color (the ring under their feet matches). */
+.wo-name-lofi.is-p1 {
+  color: var(--p1);
+}
+/* P2 panel: the Lofi panel again, under the Cub panel. */
+.wo-p2 .wo-hp {
+  top: 218px;
+}
+.wo-p2 .wo-ring-lofi {
+  top: 185.5px;
+}
+.wo-p2 .wo-head-lofi {
+  top: 201.58px;
+}
+.wo-p2 .wo-name-lofi {
+  top: 190px;
+  color: var(--p2);
+}
+.wo-p2 .wo-hpnum {
+  top: 224px;
+}
+/* Down: the bar shows the revive meter in gold, and the number turns into a word. */
+.wo-hp.is-revive .wo-bar-fill {
+  background: var(--gold);
+}
+.wo-down {
+  --fs: 18px;
+  --st: 5px;
+  left: 376px;
+  color: var(--danger);
+}
+
 /* ------------------------------------------------------------------ Cub panel */
 .wo-cubhp {
   left: 88px;
@@ -288,6 +320,16 @@
 }
 .wo-toss.is-ready .wo-toss-fill {
   background: var(--gold);
+}
+/* Heal badge: the toss badge again, 52 px to the right, in the heal color. */
+.wo-badge-heal {
+  left: 348px;
+}
+.wo-badge-heal.is-ready .wo-toss-fill {
+  background: var(--heal);
+}
+.wo-badge-heal .wo-toss-half > i {
+  border-color: var(--heal);
 }
 /* The arc is two half rings that swing clockwise into two half clips: transforms only. */
 .wo-toss-half {
@@ -399,6 +441,17 @@
 .wo-hint.is-low {
   top: 708px;
 }
+/* 2 players: one line each, P1 above P2 */
+.wo-hint.is-two {
+  top: 672px;
+}
+.wo-hint2 {
+  --fs: 17px;
+  --st: 5px;
+  left: 640px;
+  top: 698px;
+  will-change: opacity;
+}
 .wo-click {
   --fs: 20px;
   --st: 6px;
@@ -500,7 +553,8 @@
   height: 92px;
 }
 /* lock-on reticle: 72 units, the ring is 66 across */
-.wo-lock > svg {
+.wo-lock > svg,
+.wo-lock2 > svg {
   left: -72px;
   top: -72px;
   width: 144px;
@@ -626,11 +680,50 @@
 .wo-blurb-2 {
   top: 360.58px;
 }
-.wo-prompt {
+/* 1 / 2 players picker: two rows 46 px apart; the chosen one is snow, the other dimmed ice. */
+.wo-pick-row {
   --fs: 34px;
   --st: 9px;
+  left: 112px;
+  color: var(--ice);
+  opacity: 0.5;
+  transition: opacity 160ms ease-out, color 160ms ease-out;
+}
+.wo-pick-row.is-on {
+  color: var(--snow);
+  opacity: 1;
+}
+/* join screen: a joined player's line in their color */
+.wo-pick-row.is-p1 {
+  color: var(--p1);
+}
+.wo-pick-row.is-p2 {
+  color: var(--p2);
+}
+.wo-pick-1 {
+  top: 452px;
+}
+.wo-pick-2 {
+  top: 498px;
+}
+/* gold marker with an ink ring, centered on the first row; title.ts slides it down to the second */
+.wo-pick-mark {
+  position: absolute;
+  left: 82px;
+  top: 442px;
+  width: 20px;
+  height: 20px;
+  border: 5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--gold);
+  will-change: transform;
+}
+.wo-prompt {
+  --fs: 26px;
+  --st: 7px;
   left: 86px;
-  top: 561.6px;
+  top: 566px;
+  color: var(--gold);
   will-change: opacity;
 }
 .wo-best {
@@ -675,7 +768,7 @@
   letter-spacing: 0.06em;
 }
 
-/* left column: a heading (34 px), three rows, Resume */
+/* left column: a heading (34 px), five rows, Resume, Exit to title */
 .wo-menu {
   position: absolute;
   left: 110px;
@@ -692,13 +785,13 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  height: 50px;
-  margin-bottom: 10px;
+  height: 46px;
+  margin-bottom: 6px;
 }
 .wo-row-mark {
   position: absolute;
   left: 2px;
-  top: 15px;
+  top: 13px;
   width: 18px;
   height: 20px;
   opacity: 0;
@@ -719,7 +812,7 @@
   --fs: 20px;
   --st: 6px;
   left: 30px;
-  top: 25px;
+  top: 23px;
 }
 .wo-row.is-focus .wo-row-l {
   color: var(--gold);
@@ -728,7 +821,7 @@
   --fs: 20px;
   --st: 6px;
   left: 500px;
-  top: 25px;
+  top: 23px;
 }
 
 /* slider: a 180 x 12 track in the bar style, with a round knob */
@@ -843,6 +936,120 @@
 .wo-keys:not(.is-pad) > .wo-head.c-kbm,
 .wo-keys.is-pad > .wo-head.c-pad {
   color: var(--gold);
+}
+
+/* CONTROLS row: a "REMAP" pill that lights up with the row, like the picked side of a pair. */
+.wo-go {
+  min-width: 96px;
+}
+.wo-row.is-focus .wo-go {
+  background: var(--gold);
+  color: var(--ink);
+}
+.wo-row[role="button"] {
+  cursor: pointer;
+}
+
+/* The smaller pill button: Exit to title, and Reset / Back on the controls page. */
+.wo-resume.wo-small {
+  margin-top: 10px;
+}
+.wo-small > span {
+  height: 36px;
+  font-size: 19px;
+  line-height: 36px;
+}
+.wo-exit:not(.is-focus) > span {
+  color: var(--ice);
+}
+
+/* CONTROLS page: the settings column and the controls list make room for it (pause.ts). It spans
+   both: a heading line, the tab row, the actions in two 500 px columns, then Reset under the left
+   column and Back under the right one. */
+.wo-ctl {
+  position: absolute;
+  left: 110px;
+  top: 228px;
+  width: 1060px;
+  padding-top: 34px;
+}
+.wo-ctl-head {
+  left: 30px;
+  top: 17px;
+}
+.wo-ctl-hint {
+  left: 1060px;
+  top: 17px;
+  color: var(--gold);
+}
+.wo-row.wo-ctl-tabs {
+  justify-content: flex-start;
+  padding-left: 26px;
+  margin-bottom: 8px;
+}
+.wo-ctl-tabs .wo-pair-o {
+  cursor: pointer;
+}
+.wo-ctl-grid {
+  display: grid;
+  grid-template-columns: 500px 500px;
+  grid-auto-rows: 42px;
+  column-gap: 60px;
+  row-gap: 2px;
+}
+.wo-row.wo-ctl-row {
+  height: 42px;
+  margin: 0;
+}
+.wo-ctl-row > .wo-row-mark {
+  top: 11px;
+}
+.wo-ctl-row > .wo-row-l {
+  top: 21px;
+}
+/* The key a row is bound to: a keycap in the pair style. */
+.wo-bind > .wo-pair-o {
+  min-width: 84px;
+  height: 28px;
+  line-height: 28px;
+  background: var(--snow);
+  color: var(--ink);
+  cursor: pointer;
+}
+.wo-ctl-row.is-focus .wo-bind > .wo-pair-o {
+  background: var(--gold);
+}
+/* Waiting for the new key: the cap blinks (opacity only, on its own layer). */
+.wo-ctl-row.is-wait .wo-bind > .wo-pair-o {
+  background: var(--gold);
+  will-change: opacity;
+  animation: wo-wait 420ms ease-in-out infinite alternate;
+}
+@keyframes wo-wait {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+.wo-ctl-row.is-bad .wo-bind > .wo-pair-o {
+  background: var(--danger);
+  color: var(--snow);
+}
+.wo-ctl-foot {
+  display: grid;
+  grid-template-columns: 474px 474px;
+  column-gap: 86px;
+  margin: 10px 0 0 26px;
+}
+.wo-ctl-foot > .wo-resume {
+  margin: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wo-ctl-row.is-wait .wo-bind > .wo-pair-o {
+    animation: none;
+  }
 }
 
 /* ------------------------------------------------------------------ housekeeping */

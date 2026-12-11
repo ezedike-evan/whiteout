@@ -8,14 +8,12 @@ import { TUNE } from "../config";
 import type { Order } from "../sim/views";
 import type { HudState, ThreatArrow } from "./contract";
 import { Anchor, Cls, Fade, Num, Scale, Show, Txt, backOut, clamp, el, label } from "./dom";
-import { CHEVRON, CUB_HEAD, LOFI_HEAD, RETICLE } from "./icons";
+import { CHEVRON, CUB_HEAD, LOFI_HEAD, LOFI_HEAD_P2, RETICLE, RETICLE_P2 } from "./icons";
 
 const ORDER_LABEL: Record<Order, string> = { attack: "ATTACK", guard: "GUARD", follow: "FOLLOW" };
 const BOSS_NAME = "RIMEJAW";
 const BOSS_STUNNED = `${BOSS_NAME}  STUNNED`;
 
-const HINT_PAD = "LEFT STICK move   RIGHT STICK look   A dodge   X attack   Y heavy   RB yeti toss   LB order yeti   L3 camera   R3 lock   START pause";
-const HINT_KBM = "WASD move   MOUSE look   SPACE dodge   CLICK/J attack   RIGHT CLICK/K heavy   E toss   Q order   C camera   TAB lock   ESC pause";
 const CLICK_HINT = "Click the game to look with the mouse";
 
 /** Seconds the controls hint stays before it fades (2D: hintT). */
@@ -74,6 +72,47 @@ class Bar {
   }
 }
 
+/**
+ * Yeti ability badge (toss, heal): filled in its color and pulsing when ready, an arc in that color
+ * filling clockwise while it cools down. The arc is two half rings swung by transforms only.
+ */
+class Badge {
+  private readonly ready: Cls;
+  private readonly key: Txt;
+  private readonly arcR: CSSStyleDeclaration;
+  private readonly arcL: CSSStyleDeclaration;
+  private arcA = 0;
+  private arcB = 0;
+
+  constructor(parent: HTMLElement, cls: string) {
+    const root = el(parent, "div", `wo-toss ${cls}`);
+    el(root, "div", "wo-toss-fill");
+    this.arcR = el(el(root, "div", "wo-toss-half wo-toss-r"), "i").style;
+    this.arcL = el(el(root, "div", "wo-toss-half wo-toss-l"), "i").style;
+    this.key = new Txt(el(root, "span", "wo-toss-key"));
+    this.ready = new Cls(root, "is-ready");
+  }
+
+  /** `cd` seconds left of `full`; `off` = the Yeti is down. */
+  set(cd: number, full: number, off: boolean, key: string): void {
+    const ready = cd <= 0 && !off;
+    const k = off ? 0 : 1 - cd / full;
+    this.ready.set(ready);
+    this.key.set(key);
+    const deg = !ready && k > 0 ? Math.round(Math.min(1, k) * 720) / 2 : 0;
+    const a = deg < 180 ? deg : 180;
+    const b = deg > 180 ? deg - 180 : 0;
+    if (a !== this.arcA) {
+      this.arcA = a;
+      this.arcR.transform = `rotate(${a}deg)`;
+    }
+    if (b !== this.arcB) {
+      this.arcB = b;
+      this.arcL.transform = `rotate(${b}deg)`;
+    }
+  }
+}
+
 /** One edge-of-screen threat chevron. */
 class Arrow {
   private readonly pos: Anchor;
@@ -105,9 +144,58 @@ class Arrow {
   }
 }
 
+/**
+ * One Lofi's health panel: bar, portrait, name, HP number, and in 2-player mode the revive meter
+ * (gold, in the bar) with DOWN in place of the number while they are down.
+ */
+class LofiPanel {
+  trail = 1;
+  private readonly bar: Bar;
+  private readonly low: Cls;
+  private readonly revive: Cls;
+  private readonly num: Num;
+  private readonly numShow: Show;
+  private readonly down: Show;
+  private readonly name: Txt;
+  private readonly nameP1: Cls;
+
+  constructor(parent: HTMLElement, head: string, downTop: number) {
+    this.bar = new Bar(parent, "wo-hp", 272, 22);
+    this.low = new Cls(this.bar.root, "is-low");
+    this.revive = new Cls(this.bar.root, "is-revive");
+    el(parent, "div", "wo-ring wo-ring-lofi");
+    el(parent, "div", "wo-art wo-head-lofi").innerHTML = head;
+    const name = label(parent, "wo-name-lofi");
+    this.name = new Txt(name.text, "LOFI");
+    this.nameP1 = new Cls(name.box, "is-p1");
+    const n = label(parent, "wo-hpnum t-r");
+    this.num = new Num(n.text);
+    this.numShow = new Show(n.box, true);
+    const down = label(parent, "wo-down t-r", "DOWN");
+    down.box.style.top = `${downTop}px`;
+    this.down = new Show(down.box, false);
+  }
+
+  /** `tag`: "LOFI" with one player, "P1" / "P2" with two. */
+  update(dt: number, hp: number, maxHp: number, dead: boolean, reviveK: number, two: boolean, tag: string): number {
+    const v = maxHp > 0 ? clamp(hp / maxHp, 0, 1) : 0;
+    const reviving = two && dead;
+    this.trail = Math.max(v, this.trail - dt * 0.5);
+    if (reviving) this.bar.set(clamp(reviveK, 0, 1), 0);
+    else this.bar.set(v, this.trail);
+    this.revive.set(reviving);
+    this.low.set(!reviving && v < 0.3);
+    this.num.set(Math.max(0, Math.ceil(hp)));
+    this.numShow.set(!reviving);
+    this.down.set(reviving);
+    this.name.set(tag);
+    this.nameP1.set(two && tag === "P1");
+    return v;
+  }
+}
+
 export class Hud {
   // ---- state ported from HudScene ----
-  private hpTrail = 1;
   private cubTrail = 1;
   private bossTrail = 1;
   private bossIn = 0;
@@ -131,23 +219,19 @@ export class Hud {
   private leftA = -1;
   private leftB = -1;
   private leftC = -1;
-  private arcA = 0;
-  private arcB = 0;
   private bossY = -1;
 
   // ---- elements ----
   private readonly shown: Show;
   private readonly flash: Fade;
-  private readonly hpBar: Bar;
-  private readonly hpLow: Cls;
-  private readonly hpNum: Num;
+  private readonly p1: LofiPanel;
+  private readonly p2: LofiPanel;
+  private readonly p2Shown: Show;
   private readonly cubBar: Bar;
   private readonly order: Txt;
   private readonly orderDown: Cls;
-  private readonly tossReady: Cls;
-  private readonly tossKey: Txt;
-  private readonly arcR: CSSStyleDeclaration;
-  private readonly arcL: CSSStyleDeclaration;
+  private readonly toss: Badge;
+  private readonly heal: Badge;
   private readonly wave: Txt;
   private readonly left: Txt;
   private readonly comboNum: Num;
@@ -157,6 +241,9 @@ export class Hud {
   private readonly hint: Txt;
   private readonly hintFade: Fade;
   private readonly hintLow: Cls;
+  private readonly hintTwo: Cls;
+  private readonly hint2: Txt;
+  private readonly hint2Fade: Fade;
   private readonly bossStyle: CSSStyleDeclaration;
   private readonly bossFade: Fade;
   private readonly bossBar: Bar;
@@ -170,6 +257,9 @@ export class Hud {
   private readonly lock: Anchor;
   private readonly lockShown: Show;
   private readonly lockFade: Fade;
+  private readonly lock2: Anchor;
+  private readonly lock2Shown: Show;
+  private lock2Spin = 0;
 
   constructor(parent: HTMLElement) {
     // Red flash: under everything else of the HUD, like the 2D rectangle.
@@ -185,6 +275,11 @@ export class Hud {
     this.hintFade = new Fade(hint.box);
     this.hintFade.set(0);
     this.hintLow = new Cls(hint.box, "is-low");
+    this.hintTwo = new Cls(hint.box, "is-two");
+    const hint2 = label(hud, "wo-hint2 t-c t-b");
+    this.hint2 = new Txt(hint2.text);
+    this.hint2Fade = new Fade(hint2.box);
+    this.hint2Fade.set(0);
 
     // The two corners are each one small layer of their own (.wo-group), so the browser never has to
     // blend a screen-sized, mostly empty HUD picture over the game.
@@ -192,21 +287,15 @@ export class Hud {
 
     // Bars and the toss badge first, as the 2D game drew them, then portraits and texts on top.
     // (Also the cheapest order: the still parts end up in one layer under the moving fills.)
-    this.hpBar = new Bar(panels, "wo-hp", 272, 22);
-    this.hpLow = new Cls(this.hpBar.root, "is-low");
     this.cubBar = new Bar(panels, "wo-cubhp", 200, 12);
-    const toss = el(panels, "div", "wo-toss");
-    el(toss, "div", "wo-toss-fill");
-    this.arcR = el(el(toss, "div", "wo-toss-half wo-toss-r"), "i").style;
-    this.arcL = el(el(toss, "div", "wo-toss-half wo-toss-l"), "i").style;
-    this.tossKey = new Txt(el(toss, "span", "wo-toss-key"));
-    this.tossReady = new Cls(toss, "is-ready");
+    this.toss = new Badge(panels, "wo-badge-toss");
+    this.heal = new Badge(panels, "wo-badge-heal");
 
-    // Lofi panel.
-    el(panels, "div", "wo-ring wo-ring-lofi");
-    el(panels, "div", "wo-art wo-head-lofi").innerHTML = LOFI_HEAD;
-    label(panels, "wo-name-lofi", "LOFI");
-    this.hpNum = new Num(label(panels, "wo-hpnum t-r").text);
+    // Lofi panel, and P2's under the Cub panel (2 players only).
+    this.p1 = new LofiPanel(panels, LOFI_HEAD, 54);
+    const p2 = el(panels, "div", "wo-p2");
+    this.p2 = new LofiPanel(p2, LOFI_HEAD_P2, 224);
+    this.p2Shown = new Show(p2, false);
 
     // Cub panel.
     el(panels, "div", "wo-ring wo-ring-cub");
@@ -253,11 +342,15 @@ export class Hud {
     this.lock = new Anchor(lock, 0.5);
     this.lockShown = new Show(lock, false);
     this.lockFade = new Fade(lock);
+    const lock2 = el(hud, "div", "wo-anchor wo-lock2");
+    lock2.innerHTML = RETICLE_P2;
+    this.lock2 = new Anchor(lock2, 0.5);
+    this.lock2Shown = new Show(lock2, false);
   }
 
   /** New run: bar trails, the hint timer, the combo counter and the boss panel start over. */
   reset(): void {
-    this.hpTrail = this.cubTrail = this.bossTrail = 1;
+    this.p1.trail = this.p2.trail = this.cubTrail = this.bossTrail = 1;
     this.bossIn = 0;
     this.hintT = HINT_TIME;
     this.flashA = 0;
@@ -270,6 +363,7 @@ export class Hud {
     this.comboLabel.set(0);
     this.bossFade.set(0);
     this.lockShown.set(false);
+    this.lock2Shown.set(false);
   }
 
   update(dt: number, s: HudState): void {
@@ -297,36 +391,28 @@ export class Hud {
       this.lastHurt = s.hurtTick;
       this.flashA = 0.28;
     }
-    const hp = p.maxHp > 0 ? clamp(p.hp / p.maxHp, 0, 1) : 0;
-    const low = hp < 0.3 && !p.dead ? 0.08 + 0.06 * Math.sin(now / 160) : 0;
+    const two = s.players === 2;
+    const hp = this.p1.update(dt, p.hp, p.maxHp, p.dead, p.reviveK ?? 0, two, two ? "P1" : "LOFI");
+    // (Hidden while paused: the pause menu's heading sits where P2's panel is.)
+    this.p2Shown.set(two && !paused);
+    let lowest = p.dead ? 1 : hp;
+    if (two) {
+      const q = s.player2;
+      const v = this.p2.update(dt, q.hp, q.maxHp, q.dead, q.reviveK, true, "P2");
+      if (!q.dead) lowest = Math.min(lowest, v);
+    }
+    const low = lowest < 0.3 ? 0.08 + 0.06 * Math.sin(now / 160) : 0;
     this.flashA = Math.max(low, this.flashA - dt * 0.9);
     this.flash.set(this.flashA);
 
     // Bars.
-    this.hpTrail = Math.max(hp, this.hpTrail - dt * 0.5);
     const ch = c.maxHp > 0 ? clamp(c.hp / c.maxHp, 0, 1) : 0;
     this.cubTrail = Math.max(ch, this.cubTrail - dt * 0.5);
-    this.hpBar.set(hp, this.hpTrail);
-    this.hpLow.set(hp < 0.3);
     this.cubBar.set(c.down ? 0 : ch, this.cubTrail);
-    this.hpNum.set(Math.max(0, Math.ceil(p.hp)));
 
-    // Toss cooldown badge: gold and pulsing when ready, a gold arc filling clockwise while it cools down.
-    const ready = c.tossCd <= 0 && !c.down;
-    const k = c.down ? 0 : 1 - c.tossCd / TUNE.toss.cd;
-    this.tossReady.set(ready);
-    this.tossKey.set(pad ? "RB" : "E");
-    const deg = !ready && k > 0 ? Math.round(Math.min(1, k) * 720) / 2 : 0;
-    const a = deg < 180 ? deg : 180;
-    const b = deg > 180 ? deg - 180 : 0;
-    if (a !== this.arcA) {
-      this.arcA = a;
-      this.arcR.transform = `rotate(${a}deg)`;
-    }
-    if (b !== this.arcB) {
-      this.arcB = b;
-      this.arcL.transform = `rotate(${b}deg)`;
-    }
+    // Yeti ability badges: toss (gold) and heal (mint).
+    this.toss.set(c.tossCd, TUNE.toss.cd, c.down, s.keys.toss);
+    this.heal.set(c.healCd, TUNE.heal.cd, c.down, s.keys.heal);
     this.order.set(c.down ? "DOWN" : ORDER_LABEL[c.order]);
     this.orderDown.set(c.down);
 
@@ -373,9 +459,14 @@ export class Hud {
     // One change from 2D: paused during the boss fight, the line moves 14 px down, clear of the
     // BREAK meter (in 2D the two were drawn on top of each other).
     this.hintT -= dt;
-    this.hint.set(pad ? HINT_PAD : HINT_KBM);
-    this.hintFade.set(paused ? 1 : clamp(this.hintT, 0, 0.9) * (1 - this.bossIn));
-    this.hintLow.set(paused && this.bossIn > 0);
+    // 2 players paused: no hint lines (they would crowd the menu, which lists the keys anyway).
+    const hintA = paused ? (two ? 0 : 1) : clamp(this.hintT, 0, 0.9) * (1 - this.bossIn);
+    this.hint.set(s.hints[0] ?? "");
+    this.hintFade.set(hintA);
+    this.hintLow.set(!two && paused && this.bossIn > 0);
+    this.hintTwo.set(two);
+    this.hint2.set(s.hints[1] ?? "");
+    this.hint2Fade.set(two ? hintA : 0);
 
     // ---- 3D extras ----
     this.cross.set(s.camMode === "first" && !paused);
@@ -399,6 +490,14 @@ export class Hud {
       this.locked = false;
       this.lockShown.set(false);
     }
+
+    const lockOn2 = s.lockOn2;
+    if (lockOn2 !== null && lockOn2.visible) {
+      this.lock2Shown.set(true);
+      this.lock2Spin -= dt * LOCK_SPIN;
+      if (this.lock2Spin < -TAU) this.lock2Spin += TAU;
+      this.lock2.set(lockOn2.x, lockOn2.y, 1.12, this.lock2Spin);
+    } else this.lock2Shown.set(false);
 
     const threats = s.threats;
     const n = threats.length < ARROWS ? threats.length : ARROWS;
