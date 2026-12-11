@@ -187,6 +187,9 @@ export class Convoy {
     this.trail.push(this.lead.s.x, this.lead.s.z);
     const leadLen = this.trail.length;
     const leadSpeed = this.lead.forwardSpeed;
+    // The truck just ahead of the one being driven: how far ahead along the trail, and how fast.
+    let aheadS = leadLen;
+    let aheadSpeed = leadSpeed;
     for (let k = 0; k < this.followers.length; k++) {
       const i = k + 1;
       const f = this.followers[k];
@@ -195,7 +198,7 @@ export class Convoy {
       const gapErr = leadLen - c.s - i * CONVOY.gap;
       const speed = f.forwardSpeed;
       // Aim at a crumb a little ahead of where this truck is on the trail, farther ahead the faster it goes.
-      const look = Math.min(leadLen, c.s + 5 + 0.35 * Math.abs(speed));
+      const look = Math.min(leadLen, c.s + 4 + 0.3 * Math.abs(speed));
       this.trail.at(look, this.tmp);
       const yawTo = Math.atan2(-(this.tmp.x - f.s.x), -(this.tmp.z - f.s.z));
       const err = angleDiff(f.s.yaw, yawTo); // positive: the aim point is to the left
@@ -213,9 +216,14 @@ export class Convoy {
       const bz = b.z;
       const d = this.trail.at(c.s + 18, this.tmp);
       const bend = Math.abs(angleDiff(Math.atan2(bz - az, bx - ax), Math.atan2(d.z - bz, d.x - bx)));
-      if (bend > 0.016) want = Math.min(want, Math.sqrt((0.7 * f.grip * TRUCK.g) / (bend / 8)));
+      if (bend > 0.016) want = Math.min(want, Math.sqrt((0.5 * f.grip * TRUCK.g) / (bend / 8)));
       // And if it is drifting off the path anyway, ease off until it is back on it.
       want *= clamp(1 - 0.14 * (c.off - 0.8), 0.35, 1);
+      // Never run up the back of the truck in front: match its speed, and brake in good time when it is close.
+      const room = aheadS - c.s - 7.5;
+      want = Math.min(want, Math.max(0, aheadSpeed + clamp(0.8 * room, -aheadSpeed - 3, 3)));
+      aheadS = c.s;
+      aheadSpeed = speed;
       want = clamp(want, 0, 24);
       inp.throttle = clamp((want - speed) * 1.1, -1, 1);
       inp.handbrake = want < 0.2 && Math.abs(speed) < 1.5;

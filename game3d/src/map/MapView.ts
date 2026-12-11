@@ -11,11 +11,13 @@ import { fitStage } from "../core/fit";
 import { angleDiff, clamp } from "../core/math";
 import { createStage, type Stage } from "../render/stage";
 import { CONVOY, Convoy } from "../sim/Convoy";
+import { Autopilot } from "../sim/Autopilot";
 import { OUTPOST, Outposts, type OutpostWorld } from "../sim/Outposts";
+import type { RouteWorld } from "../sim/Route";
 import { Truck, TRUCK, type TruckEnv, type TruckInput } from "../sim/Truck";
 import { createSky } from "../world/level-sky";
 import { createWeather } from "../world/level-weather";
-import { createOutpostView, tierCss, type OutpostView } from "./OutpostModel";
+import { createOutpostView, tierColor, tierCss, type OutpostView } from "./OutpostModel";
 import { MAP, Terrain, type Biome } from "./Terrain";
 import { WHEEL, WHEEL_POS, createTruckView, type TruckView } from "./TruckModel";
 
@@ -61,7 +63,12 @@ export class MapView {
   readonly outposts: Outposts;
   private outpostViews = new Map<number, OutpostView>();
   private marks: HTMLCanvasElement;
-  private marksVersion = -1;
+  private marksKey = "";
+  /** Drives the lead truck to a cave by itself. Jarvis will give it orders later; for now the player (or a click) does. */
+  readonly pilot = new Autopilot();
+  /** The cave the convoy has locked on to (claimed for this patrol), if any. */
+  private lockedId: number | null = null;
+  private route: { mesh: THREE.Mesh; starts: number[]; version: number } | null = null;
   private acc = 0;
   /** 0 chase, 1 cab, 2 overview. */
   camMode = 0;
@@ -187,7 +194,137 @@ export class MapView {
     }
   }
 
-  /** Put the truck (or the camera) in front of an outpost's mouth, facing it. */
+  /** How far the worst follower is behind its place, so the autopilot can wait for the line. */
+  private convoyStretch(): number {
+    let worst = 0;
+    for (let i = 1; i <= this.convoy.followers.length; i++) worst = Math.max(worst, this.convoy.gapError(i));
+    return worst;
+  }
+
+  private routeWorld(): RouteWorld {
+    return {
+      heightAt: this.env.heightAt,
+      lakeAt: (x, z) => this.terrain.lakeAt(x, z),
+      limit: this.env.limit,
+      obstacles: this.env.obstacles,
+    };
+  }
+
+  /** Where the convoy parks for a cave: in front of its mouth, clear of the rock. */
+  stagingPoint(o: { x: number; z: number; yaw: number }) {
+    const d = OUTPOST.solidRadius + 17;
+    return { x: o.x - Math.sin(o.yaw) * d, z: o.z - Math.cos(o.yaw) * d };
+  }
+
+  /**
+   * Lock on to a cave (the given one, or the nearest open one) and let the autopilot drive the convoy there.
+   * The cave is claimed for this patrol, so nobody else can take it. Returns false when there is no free cave or no way.
+   */
+  lockCave(id?: number): boolean {
+    if (this.control !== "drive") return false;
+    let o = id === undefined ? undefined : this.outposts.get(id);
+    if (id === undefined) {
+      let bd = Infinity;
+      for (const c of this.outposts.list) {
+        if (c.state !== "open") continue;
+        const d = Math.hypot(c.x - this.truck.s.x, c.z - this.truck.s.z);
+        if (d < bd) {
+          bd = d;
+          o = c;
+        }
+      }
+    }
+    if (!o || o.state !== "open") return false;
+    this.cancelLock();
+    if (!this.outposts.claim(o.id, 1)) return false;
+    if (!this.pilot.go(this.routeWorld(), this.truck, this.stagingPoint(o), () => performance.now())) {
+      this.outposts.release(o.id);
+      return false;
+    }
+    this.lockedId = o.id;
+    return true;
+  }
+
+  /** Let go: the autopilot stops, and the cave is free for a patrol again. */
+  cancelLock() {
+    if (this.lockedId !== null) this.outposts.release(this.lockedId);
+    this.lockedId = null;
+    this.pilot.cancel();
+  }
+
+  /** Tap on the map or the minimap: lock the nearest open cave to that spot (within `maxPx` of it). */
+  private pickCaveOnScreen(nx: number, ny: number, maxPx = 48) {
+    const v = new THREE.Vector3();
+    const w = this.stage.renderer.domElement.clientWidth;
+    const h = this.stage.renderer.domElement.clientHeight;
+    let best: number | null = null;
+    let bd = maxPx;
+    for (const o of this.outposts.list) {
+      if (o.state !== "open") continue;
+      v.set(o.x, this.terrain.heightAt(o.x, o.z) + 3, o.z).project(this.camera);
+      if (v.z > 1) continue;
+      const d = Math.hypot(((v.x - nx) * w) / 2, ((v.y - ny) * h) / 2);
+      if (d < bd) {
+        bd = d;
+        best = o.id;
+      }
+    }
+    if (best !== null) this.lockCave(best);
+  }
+
+  /** Test hook: where a cave appears on the screen, in CSS pixels from the top left of the page. */
+  screenOf(id: number): { x: number; y: number } | null {
+    const o = this.outposts.get(id);
+    if (!o) return null;
+    const v = new THREE.Vector3(o.x, this.terrain.heightAt(o.x, o.z) + 3, o.z).project(this.camera);
+    const r = this.stage.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
+
+  /** Test hook: how a planned route fares, without driving it. */
+  routeCheck(id: number) {
+    const o = this.outposts.get(id);
+    if (!o) return null;
+    const g = this.stagingPoint(o);
+    const pilot = new Autopilot();
+    const truck = new Truck();
+    truck.reset(0, 24, 0);
+    const ok = pilot.go(this.routeWorld(), truck, g, () => performance.now());
+    if (!ok || !pilot.path) return { ok: false };
+    const path = pilot.path;
+    const sol: number[] = [];
+    let blocked = 0;
+    let steepest = 0;
+    let ph = this.terrain.heightAt(path.x[0], path.z[0]);
+    const p = { x: 0, z: 0 };
+    for (let d = 0; d <= path.length; d += 2) {
+      path.at(d, p);
+      sol.length = 0;
+      this.env.obstacles(p.x, p.z, TRUCK.radius + 0.4, sol);
+      if (sol.length) blocked++;
+      const h = this.terrain.heightAt(p.x, p.z);
+      if (d > 0) steepest = Math.max(steepest, Math.abs(h - ph) / 2);
+      ph = h;
+    }
+    return { ok: true, length: path.length, straight: Math.hypot(g.x, g.z - 24), blocked, steepest, ms: pilot.planMs, points: path.count, end: Math.hypot(path.x[path.count - 1] - g.x, path.z[path.count - 1] - g.z) };
+  }
+
+  /** A tap on the minimap, in its own 176-pixel coordinates. */
+  pickCaveOnMinimap(mx: number, my: number) {
+    let best: number | null = null;
+    let bd = 12;
+    for (const o of this.outposts.list) {
+      if (o.state !== "open") continue;
+      const d = Math.hypot((o.x / MAP.size + 0.5) * 176 - mx, (o.z / MAP.size + 0.5) * 176 - my);
+      if (d < bd) {
+        bd = d;
+        best = o.id;
+      }
+    }
+    if (best !== null) this.lockCave(best);
+  }
+
+  /** Put the truck (or the camera) in front of an outpost's mouth, facing it. (A test and debug helper: no key does this.) */
   goToOutpost(id?: number) {
     const o = id === undefined ? this.outposts.nearest(this.truck.s.x, this.truck.s.z)?.outpost : this.outposts.get(id);
     if (!o) return;
@@ -259,7 +396,8 @@ export class MapView {
       this.keys.add(e.code);
       if (e.code === "Minus" || e.code === "Equal") this.setSoldiers(this.convoy.soldiers + (e.code === "Equal" ? 1 : -1) * (e.shiftKey ? 1 : CONVOY.perTruck));
       else if (e.code === "KeyV") this.toggleControl();
-      else if (e.code === "KeyO") this.goToOutpost();
+      else if (e.code === "KeyO") this.lockCave();
+      else if (e.code === "KeyX") this.cancelLock();
       else if (e.code === "KeyK") this.clearNearest();
       else if (e.code === "KeyC" && this.control === "drive") this.camMode = (this.camMode + 1) % 3;
       else if (e.code === "KeyR" && this.control === "drive") {
@@ -276,7 +414,13 @@ export class MapView {
     });
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
     window.addEventListener("blur", () => this.keys.clear());
-    canvas.addEventListener("click", () => {
+    canvas.addEventListener("click", (e) => {
+      // From the overview camera a tap picks a cave; otherwise a click grabs the mouse for looking around.
+      if (this.control === "drive" && this.camMode === 2) {
+        const r = canvas.getBoundingClientRect();
+        this.pickCaveOnScreen(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+        return;
+      }
       if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
     });
     window.addEventListener("mousemove", (e) => {
@@ -335,6 +479,7 @@ export class MapView {
     this.stepTruck(dt);
     this.poseTruck(dt);
     this.syncOutposts();
+    this.syncRoute();
     if (this.control === "drive") this.driveCamera(dt);
     else {
       this.move(dt);
@@ -377,10 +522,19 @@ export class MapView {
   private stepTruck(dt: number) {
     const STEP = 1 / 60;
     this.acc = Math.min(this.acc + dt, 0.25);
-    const inp = this.readDriveInput();
+    const manual = this.readDriveInput();
+    // Any touch of the pedals, wheel or handbrake takes the wheel back from the autopilot.
+    const hands = manual.throttle !== 0 || manual.steer !== 0 || manual.handbrake;
+    if (hands && this.lockedId !== null) this.cancelLock();
     while (this.acc >= STEP) {
-      this.convoy.step(STEP, inp, this.env);
+      const auto = this.pilot.state === "driving" || this.pilot.state === "arrived";
+      this.convoy.step(STEP, auto ? this.pilot.step(STEP, this.truck, this.convoyStretch()) : manual, this.env);
       this.outposts.step(STEP);
+      // The cave was cleared (or taken away) while we were heading there: stop.
+      if (this.lockedId !== null && this.outposts.get(this.lockedId)?.state !== "claimed") {
+        this.lockedId = null;
+        this.pilot.cancel();
+      }
       this.acc -= STEP;
     }
   }
@@ -584,13 +738,14 @@ export class MapView {
       .mp .mini { position:absolute; right:14px; bottom:14px; width:176px; height:176px; border-radius:10px; border:1px solid rgba(191,230,255,.35); overflow:hidden; background:#0d1124; }
       .mp .mini canvas { width:100%; height:100%; display:block; image-rendering:pixelated; }
       .mp .mini canvas.marks { position:absolute; left:0; top:0; }
+      .mp .mini { pointer-events:auto; cursor:pointer; }
       .mp .mini i { position:absolute; width:9px; height:9px; margin:-4.5px 0 0 -4.5px; border-radius:50%; background:#ffd166; border:2px solid #14182b; }
     `;
     document.head.append(css);
     this.overlay.className = "mp";
     this.panel.className = "panel";
     this.hint.className = "hint";
-    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · -/= soldiers · O go to nearest cave · K clear it · R reset · V fly · 1-5 places · P hide";
+    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · -/= soldiers · O lock nearest cave (autopilot) · X stop · K clear it · R reset · V fly · 1-5 places · P hide";
     const wrap = document.createElement("div");
     wrap.className = "mini";
     this.mini.width = 176;
@@ -599,6 +754,11 @@ export class MapView {
     this.marks.width = 176;
     this.marks.height = 176;
     wrap.append(this.mini, this.marks, this.miniDot);
+    // Tap a cave on the minimap to send the convoy there.
+    wrap.addEventListener("click", (e) => {
+      const r = wrap.getBoundingClientRect();
+      this.pickCaveOnMinimap(((e.clientX - r.left) / r.width) * 176, ((e.clientY - r.top) / r.height) * 176);
+    });
     this.overlay.append(this.panel, this.hint, wrap);
     ui.append(this.overlay);
     this.drawMinimap();
@@ -635,16 +795,28 @@ export class MapView {
     ctx.putImageData(img, 0, 0);
   }
 
-  /** The caves on the minimap: a dot in each tier color, hollow while a patrol is inside, redrawn only when something changed. */
+  /** The caves on the minimap: a dot in each tier color, hollow while a patrol is inside, the locked one ringed, and the route. Redrawn only when something changed. */
   private drawMarks() {
-    if (this.marksVersion === this.outposts.version) return;
-    this.marksVersion = this.outposts.version;
+    const key = `${this.outposts.version}:${this.pilot.version}:${this.lockedId}`;
+    if (this.marksKey === key) return;
+    this.marksKey = key;
     const ctx = this.marks.getContext("2d")!;
     const n = this.marks.width;
     ctx.clearRect(0, 0, n, n);
+    const px = (x: number) => (x / MAP.size + 0.5) * n;
+    const path = this.pilot.path;
+    if (path && path.count > 1) {
+      ctx.beginPath();
+      path.x.forEach((x, i) => (i ? ctx.lineTo(px(x), px(path.z[i])) : ctx.moveTo(px(x), px(path.z[i]))));
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     for (const o of this.outposts.list) {
-      const x = (o.x / MAP.size + 0.5) * n;
-      const y = (o.z / MAP.size + 0.5) * n;
+      const x = px(o.x);
+      const y = px(o.z);
       ctx.beginPath();
       ctx.arc(x, y, o.state === "rising" || o.state === "sinking" ? 2.5 : 4, 0, Math.PI * 2);
       ctx.lineWidth = 2;
@@ -655,7 +827,72 @@ export class MapView {
         ctx.strokeStyle = tierCss(o.tier);
         ctx.stroke();
       } else ctx.fill();
+      if (o.id === this.lockedId) {
+        ctx.beginPath();
+        ctx.arc(x, y, 7.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
+  }
+
+  /** The route on the ground: dashes in the cave's tier color from the truck to the stop, drawn as a thin ribbon that follows the land. */
+  private syncRoute() {
+    const path = this.pilot.path;
+    const r = this.route;
+    if (!path || this.lockedId === null) {
+      if (r) r.mesh.visible = false;
+      return;
+    }
+    if (!r || r.version !== this.pilot.version) {
+      if (r) {
+        r.mesh.removeFromParent();
+        r.mesh.geometry.dispose();
+      }
+      const o = this.outposts.get(this.lockedId);
+      const pos: number[] = [];
+      const idx: number[] = [];
+      const starts: number[] = [];
+      const p = { x: 0, z: 0 };
+      const q = { x: 0, z: 0 };
+      const DASH = 5;
+      const GAP = 4;
+      const HALF = 0.75;
+      for (let d = 0; d < path.length; d += DASH + GAP) {
+        const e = Math.min(path.length, d + DASH);
+        path.at(d, p);
+        path.at(e, q);
+        const dx = q.x - p.x;
+        const dz = q.z - p.z;
+        const l = Math.hypot(dx, dz) || 1;
+        const nx = (-dz / l) * HALF;
+        const nz = (dx / l) * HALF;
+        const base = pos.length / 3;
+        for (const [x, z, sx] of [[p.x, p.z, -1], [p.x, p.z, 1], [q.x, q.z, 1], [q.x, q.z, -1]] as const) {
+          const wx = x + nx * sx;
+          const wz = z + nz * sx;
+          pos.push(wx, this.terrain.heightAt(wx, wz) + 0.45, wz);
+        }
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        starts.push(d);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      const mat = new THREE.MeshBasicMaterial({ color: o ? tierColor(o.tier) : 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 2;
+      this.stage.scene.add(mesh);
+      this.route = { mesh, starts, version: this.pilot.version };
+    }
+    const cur = this.route!;
+    cur.mesh.visible = true;
+    // Hide the dashes already driven past.
+    let first = 0;
+    while (first < cur.starts.length && cur.starts[first] + 5 < this.pilot.s) first++;
+    cur.mesh.geometry.setDrawRange(first * 6, (cur.starts.length - first) * 6);
   }
 
   private updateOverlay() {
@@ -687,10 +924,100 @@ export class MapView {
     const list = this.outposts.list;
     const n = this.outposts.nearest(this.truck.s.x, this.truck.s.z);
     const open = list.filter((o) => o.state === "open").length;
-    return `\ncaves ${list.length} (${open} open)` + (n ? ` · nearest tier ${n.outpost.tier} ${n.outpost.state} ${n.dist.toFixed(0)} m` : "");
+    let line = `\ncaves ${list.length} (${open} open)` + (n ? ` · nearest tier ${n.outpost.tier} ${n.outpost.state} ${n.dist.toFixed(0)} m` : "");
+    const p = this.pilot;
+    const locked = this.lockedId !== null ? this.outposts.get(this.lockedId) : undefined;
+    if (p.state === "driving" && locked) line += `\nAUTOPILOT → tier ${locked.tier} cave · ${p.remaining.toFixed(0)} m to go (any key to take over)`;
+    else if (p.state === "arrived" && locked) line += `\nARRIVED at tier ${locked.tier} cave (X to leave, K to clear)`;
+    else if (p.state === "stuck") line += "\nAUTOPILOT stuck: gave up";
+    else if (p.state === "noRoute") line += "\nAUTOPILOT: no way through";
+    return line;
   }
 
   // ------------------------------------------------------------------ test hooks (window.map)
+
+  /**
+   * Test hook: let the autopilot drive a fresh convoy to a cave on the real map (no drawing) and report how it went.
+   * Stops when the convoy has arrived and settled, or after `maxSeconds`.
+   */
+  simulateAutopilot(o: { soldiers: number; caveId: number; x?: number; z?: number; yawDeg?: number; maxSeconds?: number }) {
+    const cave = this.outposts.get(o.caveId);
+    if (!cave) return { ok: false, state: "no such cave" };
+    const cv = new Convoy();
+    cv.reset(o.x ?? 0, o.z ?? 24, ((o.yawDeg ?? 0) * Math.PI) / 180, o.soldiers);
+    const pilot = new Autopilot();
+    const goal = this.stagingPoint(cave);
+    const ok = pilot.go(this.routeWorld(), cv.lead, goal, () => performance.now());
+    const straight = Math.hypot(goal.x - cv.lead.s.x, goal.z - cv.lead.s.z);
+    if (!ok) return { ok: false, state: pilot.state, straight, planMs: pilot.planMs };
+    const path = pilot.path!;
+    const plan = { points: path.count, length: path.length, planMs: pilot.planMs };
+    const total = Math.round((o.maxSeconds ?? 240) * 60);
+    let hit = 0;
+    let maxStretch = 0;
+    let maxOff = 0;
+    let minCircle = Infinity;
+    let minRock = Infinity;
+    let slowest = Infinity;
+    let calm = 0;
+    let finite = true;
+    let i = 0;
+    const trace: string[] = [];
+    for (; i < total; i++) {
+      let stretch = 0;
+      for (let k = 1; k <= cv.followers.length; k++) stretch = Math.max(stretch, cv.gapError(k));
+      cv.step(1 / 60, pilot.step(1 / 60, cv.lead, stretch), this.env);
+      const all = cv.all();
+      for (let k = 0; k < all.length; k++) {
+        hit = Math.max(hit, all[k].hit);
+        if (!Number.isFinite(all[k].s.x + all[k].s.z + all[k].s.yaw)) finite = false;
+        minRock = Math.min(minRock, Math.hypot(all[k].s.x - cave.x, all[k].s.z - cave.z));
+      }
+      for (let k = 1; k < all.length; k++) {
+        for (const oa of TRUCK.circles) {
+          for (const ob of TRUCK.circles) {
+            const ax = all[k - 1].s.x - Math.sin(all[k - 1].s.yaw) * oa;
+            const az = all[k - 1].s.z - Math.cos(all[k - 1].s.yaw) * oa;
+            const bx = all[k].s.x - Math.sin(all[k].s.yaw) * ob;
+            const bz = all[k].s.z - Math.cos(all[k].s.yaw) * ob;
+            minCircle = Math.min(minCircle, Math.hypot(ax - bx, az - bz));
+          }
+        }
+      }
+      for (let k = 0; k < all.length; k++) {
+        if (all[k].hit > 3 && trace.length < 12) trace.push(`t${(i / 60).toFixed(1)} truck ${k} hit ${all[k].hit.toFixed(1)} at ${all[k].s.x.toFixed(0)},${all[k].s.z.toFixed(0)} v ${all[k].forwardSpeed.toFixed(1)} lead at ${cv.lead.s.x.toFixed(0)},${cv.lead.s.z.toFixed(0)} v ${cv.lead.forwardSpeed.toFixed(1)} s ${pilot.s.toFixed(0)}/${path.length.toFixed(0)} off ${k ? cv.crossTrack(k).toFixed(1) : pilot.off.toFixed(1)} others ${all.map((q, m) => (m === k ? '-' : Math.hypot(q.s.x - all[k].s.x, q.s.z - all[k].s.z).toFixed(1) + '/' + q.forwardSpeed.toFixed(1))).join(' ')} trees ${(() => { const o: number[] = []; this.terrain.solidsNear(all[k].s.x, all[k].s.z, 3, o); return o.length / 3; })()}`);
+      }
+      maxStretch = Math.max(maxStretch, stretch);
+      // The first turn off the starting heading is allowed to run wide; after that it must hold the path.
+      if (pilot.s > 40) maxOff = Math.max(maxOff, pilot.off);
+      if (pilot.state === "arrived" && Math.abs(cv.lead.forwardSpeed) < 0.4) calm += 1 / 60;
+      else calm = 0;
+      if (calm > 1 || pilot.state === "stuck" || pilot.state === "noRoute") break;
+      slowest = Math.min(slowest, cv.lead.forwardSpeed);
+    }
+    return {
+      ok: true,
+      state: pilot.state,
+      t: i / 60,
+      toGoal: Math.hypot(goal.x - cv.lead.s.x, goal.z - cv.lead.s.z),
+      toEnd: Math.hypot(path.x[path.count - 1] - cv.lead.s.x, path.z[path.count - 1] - cv.lead.s.z),
+      toCave: Math.hypot(cv.lead.s.x - cave.x, cv.lead.s.z - cave.z),
+      closestToCave: minRock,
+      straight,
+      ...plan,
+      replans: pilot.replans,
+      hit,
+      maxStretch,
+      maxOff,
+      minCircle,
+      slowest,
+      finite,
+      trucks: cv.trucks,
+      trace,
+      route: path.x.map((x, k) => `${x.toFixed(0)},${path.z[k].toFixed(0)}`).join(" "),
+      end: JSON.stringify(cv.all().map((t) => [t.s.x.toFixed(3), t.s.z.toFixed(3)])),
+    };
+  }
 
   /**
    * Test hook: run a fresh outpost spawner on this map (own seed, count) through a script, and report what it did.
@@ -740,6 +1067,9 @@ export class MapView {
       calls: r.render.calls,
       tris: r.render.triangles,
       chunksShown: this.hud.shown,
+      pilot: this.pilot.state,
+      locked: this.lockedId,
+      toGo: this.pilot.remaining,
       caves: this.outposts.list.length,
       cavesDrawn: this.outpostViews.size,
       seed: this.terrain.seed,

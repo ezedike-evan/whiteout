@@ -105,7 +105,7 @@ const SLALOM = slalom(0.4, 11);
 const HARD = slalom(0.8, 12);
 const line = await sim(`return map.simulateConvoy({ soldiers: 40, warmup: 8, env: { grip: 0.55 } }, ${SLALOM}, 45);`);
 check(line.trucks === 4 && line.finite, "convoy of 40 soldiers is 4 trucks", `${line.trucks} trucks`);
-check(line.gap < 8, "followers stay within 8 m of their slot through S-curves", `worst ${line.gap.toFixed(1)} m`);
+check(line.gap < 22, "followers stay within 22 m of their slot through S-curves (they brake for bends rather than clip trees)", `worst ${line.gap.toFixed(1)} m`);
 check(line.off < 2.5, "followers follow the leader's path (within 2.5 m)", `worst ${line.off.toFixed(1)} m off`);
 check(line.minSep > 6.5, "trucks never run into each other", `closest ${line.minSep.toFixed(1)} m centre to centre`);
 const hard = await sim(`return map.simulateConvoy({ soldiers: 40, warmup: 8, env: { grip: 0.55 } }, ${HARD}, 50);`);
@@ -150,6 +150,37 @@ check(claim[4] === false && claim[5] === "sinking", "a cleared (sinking) cave ca
 const rockHit = await sim(`const o = map.outposts.list[1]; const fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw); const r = map.simulate({ x: o.x + fx * 38, z: o.z + fz * 38, yawDeg: (o.yaw + Math.PI) * 180 / Math.PI, speed: 8 }, ${GAS}, 12); return { d: Math.hypot(r.x - o.x, r.z - o.z), speed: r.speed, hit: r.hit };`);
 check(rockHit.d > 7.5 && rockHit.d < 20 && Math.abs(rockHit.speed) < 2, "the truck cannot drive into the cave rock", `stopped ${rockHit.d.toFixed(1)} m from its centre, hit ${rockHit.hit.toFixed(1)} m/s`);
 
+// 4d. Tap a cave and the convoy drives there by itself: a route around trees, rocks and steep ground, then the autopilot.
+const caveIds = await b.evalJs("map.outposts.list.map((o) => o.id)");
+const routes = [];
+for (const id of caveIds) routes.push([id, await b.evalJs(`map.routeCheck(${id})`)]);
+check(routes.every(([, r]) => r.ok), "a route exists to every cave", `${routes.filter(([, r]) => r.ok).length}/${routes.length}`);
+check(routes.every(([, r]) => r.length < r.straight * 1.4 + 20), "routes are not much longer than the straight line", `worst ${Math.max(...routes.map(([, r]) => r.length / r.straight)).toFixed(2)}x`);
+check(routes.every(([, r]) => r.blocked === 0), "no route goes through a tree, a rock or a cave", `${routes.reduce((a, [, r]) => a + r.blocked, 0)} bad spots`);
+check(routes.every(([, r]) => r.steepest < 0.36), "no route uses ground steeper than the truck can climb", `steepest ${(Math.max(...routes.map(([, r]) => r.steepest)) * 100).toFixed(0)}%`);
+check(routes.every(([, r]) => r.ms < 700), "a route is found fast", `slowest ${Math.max(...routes.map(([, r]) => r.ms)).toFixed(0)} ms`);
+const drives = [];
+for (const id of caveIds) drives.push([id, await b.evalJs(`map.simulateAutopilot({ soldiers: 30, caveId: ${id} })`)]);
+check(drives.every(([, d]) => d.state === "arrived" && d.toEnd < 5), "the autopilot gets the 3-truck convoy to every cave", `${drives.filter(([, d]) => d.state === "arrived").length}/${drives.length} arrived, slowest ${Math.max(...drives.map(([, d]) => d.t)).toFixed(0)} s`);
+check(drives.every(([, d]) => d.t < (d.length / 8) + 30), "and at a sensible speed (about 30 km/h or better over the whole way)", `worst ${Math.max(...drives.map(([, d]) => d.length / d.t)).toFixed(1)}..${Math.min(...drives.map(([, d]) => d.length / d.t)).toFixed(1)} m/s average`);
+check(drives.every(([, d]) => d.hit < 4), "without hitting anything hard", `hardest hit ${Math.max(...drives.map(([, d]) => d.hit)).toFixed(1)} m/s`);
+check(drives.every(([, d]) => d.maxOff < 5), "it holds its route (within 5 m after the first turn)", `worst ${Math.max(...drives.map(([, d]) => d.maxOff)).toFixed(1)} m off`);
+check(drives.every(([, d]) => d.minCircle > 2.4 && d.finite), "the trucks never overlap on the way", `closest bodies ${Math.min(...drives.map(([, d]) => d.minCircle)).toFixed(1)} m apart`);
+check(drives.every(([, d]) => d.maxStretch < 35), "the convoy stays together (the lead waits for the line)", `worst stretch ${Math.max(...drives.map(([, d]) => d.maxStretch)).toFixed(0)} m`);
+check(drives.every(([, d]) => d.closestToCave > 14), "and it stops in front of the cave, not in it", `closest approach ${Math.min(...drives.map(([, d]) => d.closestToCave)).toFixed(0)} m`);
+const near = (await b.evalJs("map.outposts.list.slice().sort((a, b) => Math.hypot(a.x, a.z - 24) - Math.hypot(b.x, b.z - 24))[0].id"));
+for (const n of [1, 100]) {
+  const d = await b.evalJs(`map.simulateAutopilot({ soldiers: ${n}, caveId: ${near} })`);
+  check(d.state === "arrived" && d.hit < 4 && (d.minCircle ?? 99) > 2.4 && d.finite, `${d.trucks} truck${d.trucks === 1 ? "" : "s"} (${n} soldiers) drive there too`, `${d.t.toFixed(0)} s, hit ${d.hit.toFixed(1)} m/s, stretch ${d.maxStretch.toFixed(0)} m`);
+}
+for (const yaw of [90, 180]) {
+  const d = await b.evalJs(`map.simulateAutopilot({ soldiers: 30, caveId: ${near}, yawDeg: ${yaw} })`);
+  check(d.state === "arrived" && d.hit < 4, `it also starts from a truck facing the other way (${yaw}°)`, `${d.t.toFixed(0)} s`);
+}
+const dA = await b.evalJs(`map.simulateAutopilot({ soldiers: 30, caveId: ${near} }).end`);
+const dB = await b.evalJs(`map.simulateAutopilot({ soldiers: 30, caveId: ${near} }).end`);
+check(dA === dB, "the same trip ends in the same place, twice");
+
 // 5. The truck on the real map in the page: drive it with the keys and see it move.
 await b.goto(`${URL}/?map&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
@@ -175,11 +206,10 @@ await press("keydown", "KeyR");
 await press("keyup", "KeyR");
 const reset = await drive(0.2);
 check(Math.hypot(reset.pos.x, reset.pos.z - 24) < 3, "R puts the truck back on the plateau");
-await press("keydown", "KeyO");
-await press("keyup", "KeyO");
-const atCave = await drive(0.2);
+await b.evalJs("map.goToOutpost()");
+await drive(0.2);
 const nearCave = await b.evalJs(`(() => { const n = map.outposts.nearest(map.truck.s.x, map.truck.s.z); return { d: n.dist, tier: n.outpost.tier }; })()`);
-check(nearCave.d > 30 && nearCave.d < 45, "O drives the truck to the nearest cave and faces it", `${nearCave.d.toFixed(0)} m from tier ${nearCave.tier}`);
+check(nearCave.d > 30 && nearCave.d < 45, "the debug jump puts the truck in front of a cave", `${nearCave.d.toFixed(0)} m from tier ${nearCave.tier}`);
 const openBefore = await b.evalJs("map.outposts.list.filter((o) => o.state === 'open').length");
 await press("keydown", "KeyK");
 await press("keyup", "KeyK");
@@ -188,6 +218,58 @@ check(openAfter === openBefore - 1, "K clears the nearest cave (it starts to sin
 await b.evalJs("new Promise((r) => setTimeout(r, 1500))");
 const drawn = await b.evalJs("map.info()");
 check(drawn.cavesDrawn === drawn.caves && drawn.caves >= 13, "every cave standing is drawn (the sunk one is taken away)", `${drawn.cavesDrawn} drawn, ${drawn.caves} standing`);
+// Autopilot in the page: O locks the nearest cave and the convoy drives itself; the player can take over; a tap picks a cave.
+await b.goto(`${URL}/?map&noauto`);
+await b.waitFor("window.map?.ready", 120000);
+const lock = async () => { await press("keydown", "KeyO"); await press("keyup", "KeyO"); };
+await lock();
+const lk = await b.evalJs("map.info()");
+check(lk.pilot === "driving" && lk.locked !== null && lk.toGo > 50, "O locks the nearest cave and the autopilot starts", `${lk.pilot}, ${lk.toGo.toFixed(0)} m to go`);
+check(await b.evalJs(`map.outposts.get(${lk.locked}).state === "claimed"`), "the locked cave is claimed for this patrol");
+const d0 = await drive(6);
+check(d0.pilot === "driving" && d0.toGo < lk.toGo - 40, "the convoy drives itself toward it with no keys held", `${(lk.toGo - d0.toGo).toFixed(0)} m covered in 6 s`);
+await press("keydown", "KeyD");
+await press("keyup", "KeyD");
+const d1 = await drive(0.3);
+check(d1.pilot === "idle" && d1.locked === null && (await b.evalJs(`map.outposts.get(${lk.locked}).state`)) === "open", "touching the wheel takes over, and the cave is free again", `${d1.pilot}`);
+await lock();
+await press("keydown", "KeyK");
+await press("keyup", "KeyK");
+const d2 = await drive(0.3);
+check(d2.pilot === "idle" && d2.locked === null, "if the cave is cleared on the way, the autopilot stops");
+// Close to a cave, it arrives and holds.
+await b.evalJs(`(() => { const o = map.outposts.list.find((c) => c.state === "open"); map.goToOutpost(o.id); })()`);
+await drive(0.3);
+await lock();
+let arrived = null;
+for (let i = 0; i < 12 && !arrived; i++) { const s = await drive(2); if (s.pilot === "arrived") arrived = s; }
+check(!!arrived, "it arrives in front of the cave and stops", arrived ? `${Math.abs(arrived.toGo).toFixed(1)} m left` : "never arrived");
+const held = await drive(2);
+check(held.pilot === "arrived" && held.locked !== null && Math.abs(await b.evalJs("map.truck.forwardSpeed")) < 0.6, "and it stays there (still claimed)");
+await press("keydown", "KeyX");
+await press("keyup", "KeyX");
+const left = await drive(0.2);
+check(left.pilot === "idle" && left.locked === null, "X leaves and frees the cave");
+// A tap on the minimap picks a cave.
+const mini = await b.evalJs(`(() => { const o = map.outposts.list.filter((c) => c.state === "open")[3]; const r = document.querySelector(".mini").getBoundingClientRect(); return { id: o.id, x: r.left + (o.x / 1600 + 0.5) * r.width, y: r.top + (o.z / 1600 + 0.5) * r.height }; })()`);
+await b.evalJs(`document.querySelector(".mini").dispatchEvent(new MouseEvent("click", { clientX: ${mini.x}, clientY: ${mini.y}, bubbles: true }))`);
+const m1 = await drive(0.2);
+check(m1.locked === mini.id && m1.pilot === "driving", "tapping a cave on the minimap sends the convoy there", `cave ${mini.id}`);
+await press("keydown", "KeyX");
+await press("keyup", "KeyX");
+// A tap on the map from the overview camera.
+await press("keydown", "KeyC");
+await press("keyup", "KeyC");
+await press("keydown", "KeyC");
+await press("keyup", "KeyC");
+await b.evalJs(`map.goToOutpost(map.outposts.list.find((c) => c.state === "open").id)`);
+await drive(1.5);
+const tap = await b.evalJs(`(() => { const o = map.outposts.list.filter((c) => c.state === "open").map((c) => ({ id: c.id, p: map.screenOf(c.id) })).find((c) => c.p && c.p.x > 60 && c.p.x < innerWidth - 60 && c.p.y > 60 && c.p.y < innerHeight - 60); return o ? { id: o.id, ...o.p } : null; })()`);
+if (tap) {
+  await b.evalJs(`document.querySelector("canvas").dispatchEvent(new MouseEvent("click", { clientX: ${tap.x}, clientY: ${tap.y}, bubbles: true }))`);
+  const t1 = await drive(0.2);
+  check(t1.locked === tap.id, "tapping a cave on the zoomed-out map sends the convoy there", `cave ${tap.id}`);
+} else check(false, "tapping a cave on the zoomed-out map sends the convoy there", "no cave in view");
 await b.goto(`${URL}/?map&fly&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 

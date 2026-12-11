@@ -80,7 +80,8 @@ ringed by high peaks, with a flat plateau in the middle for the mansion. You dri
 | Camera: chase / cab / overview | C | Y |
 | Zoom, look around | Mouse wheel; click, then move the mouse | |
 | More / fewer soldiers (10 per truck, Shift for 1) | = / - | |
-| Drive to the nearest cave / clear it | O / K | |
+| Lock the nearest cave and let the autopilot drive there / leave it | O / X | tap a cave on the minimap or on the zoomed-out map |
+| Clear the nearest cave (debug) | K | |
 | Put the truck back on the plateau | R | |
 | Free-fly camera instead (`?fly` starts in it) | V | |
 | Jump to a lake, peak, forest, the rim | 1-5 | |
@@ -102,9 +103,17 @@ The caves: 14 outposts stand on the map at any time, each with a difficulty tier
 orange, red, violet), by a tall light beacon you can steer toward from far away, by torches at the mouth and by one crystal
 on the arch for each tier. Easy ones sit near home and the deadly ones far out. Only one patrol can be in a cave at a time.
 When a cave is cleared it sinks into the ground and a new one rises somewhere else a few seconds later. Caves are solid:
-the truck cannot drive into the rock. They show on the minimap as dots in their tier colour. For now `O` drives you to the
-nearest cave and `K` clears it, so the whole cycle can be watched; `?outposts=N` sets how many stand at once.
+the truck cannot drive into the rock. They show on the minimap as dots in their tier colour. `?outposts=N` sets how many stand at once; for now `K` clears the nearest cave so the whole cycle can be watched.
 
+**The autopilot.** Press `O` (or tap a cave on the minimap, or on the map from the overview camera) and the convoy locks on to
+that cave: it is claimed for your patrol so nobody else can take it, a route is planned around trees, boulders, cave rock and
+ground too steep for the truck, and the lead truck drives it by itself with the whole convoy following. The route shows as
+dashes on the ground and as a line on the minimap. It slows for bends, waits if the line gets stretched, backs out and
+re-plans if it gets stuck, and stops in front of the cave mouth. Touch the pedals or the wheel to take over (the cave is
+freed); `X` leaves a cave you have arrived at. This is the seat the Jarvis agent will take later: it only has to say
+"go to that cave".
+
+![The autopilot driving a convoy toward a cave](docs/media/map/10-autopilot-route.png)
 ![A tier 4 cave](docs/media/map/07-cave.png)
 ![Beacons across the snow](docs/media/map/08-beacons.png)
 ![Ridges and a frozen lake](docs/media/map/03-ridges.png)

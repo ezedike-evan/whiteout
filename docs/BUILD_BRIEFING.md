@@ -172,7 +172,7 @@ If a step cannot be seen, it is not done. Every milestone ends with a deployed b
 | M2 | The truck (**done 2026-12-11**: heavy, realistic; `node tools/mapcheck.mjs`) | `?map`: drive a snow truck (WASD, pad), chase camera plus first person, zoom out and in | Drive in a circle; collide with props; headless drive script ends where expected | 1.5 |
 | M3 | The convoy (**done 2026-12-11**) | A debug box sets the soldier count; trucks appear (10 soldiers each) and follow in a line | Set 25 soldiers, see 3 trucks; they trail the leader through a turn | 1 |
 | M4 | Outposts (**done 2026-12-11**) | Caves pop up at random with tier colors; a debug button spawns or sinks one; they never overlap | Spawn 20, check spacing; clear one, see it sink and a new one rise | 1.5 |
-| M5 | Tap to travel | Zoom out, tap an outpost, the convoy drives itself there and a prompt appears | Pick 3 outposts; convoy arrives at each; blocked path does not hang | 1.5 |
+| M5 (**done 2026-12-11**) | Tap to travel | Zoom out, tap an outpost, the convoy drives itself there and a prompt appears | Pick 3 outposts; convoy arrives at each; blocked path does not hang | 1.5 |
 | M6 | The cave | Enter an outpost: a cave scene using the current arena code, enemies scale with tier, a cinematic entrance | Tier 1 versus tier 5 visibly differ; leave and return to the map | 2 |
 | M7 | Archers | Soldiers ring the fight and shoot visible arrows on a cooldown (default 10 s, tunable) | `?archers=10`: the arrow count over 60 s matches the cooldown; damage lands | 1.5 |
 | M8 | Jarvis targeting | A debug overlay draws each archer's target and the enemy scores | Pure-function tests: low-health enemy is chosen, top damage dealer is chosen, no overkill; watch the overlay | 1.5 |
