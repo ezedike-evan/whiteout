@@ -51,6 +51,8 @@ export class Terrain {
   /** The ground height and lake amount at every 4 m grid node, computed once (the noise is the slow part). */
   private hGrid = new Float32Array(NODES * NODES);
   private lGrid = new Float32Array(NODES * NODES);
+  /** Solid things per chunk, as flat (x, z, radius) triples: trees, boulders and spires the truck can hit. */
+  private solids: number[][] = Array.from({ length: CHUNKS * CHUNKS }, () => []);
 
   constructor(seed = 7) {
     this.seed = seed;
@@ -162,6 +164,35 @@ export class Terrain {
     const dx = this.heightAt(x + e, z) - this.heightAt(x - e, z);
     const dz = this.heightAt(x, z + e) - this.heightAt(x, z - e);
     return out.set(-dx, 2 * e, -dz).normalize();
+  }
+
+  /** How well tires grip here: ice is slippery, the packed plateau is best, ordinary snow in between. */
+  gripAt(x: number, z: number): number {
+    const lake = this.lakeAt(x, z);
+    const pl = 1 - smooth(MAP.plateauR - 4, MAP.plateauR + 20, Math.hypot(x, z));
+    return mix(mix(0.55, 0.7, pl), 0.25, smooth(0.15, 0.7, lake));
+  }
+
+  /**
+   * Solid circles within `r` of (x, z), pushed onto `out` as flat (x, z, radius) triples. Only the
+   * circles that really overlap the disc (x, z, r) are returned.
+   */
+  solidsNear(x: number, z: number, r: number, out: number[]): void {
+    const c0 = Math.floor((x - r + HALF) / MAP.chunk);
+    const c1 = Math.floor((x + r + HALF) / MAP.chunk);
+    const d0 = Math.floor((z - r + HALF) / MAP.chunk);
+    const d1 = Math.floor((z + r + HALF) / MAP.chunk);
+    for (let cz = Math.max(0, d0); cz <= Math.min(CHUNKS - 1, d1); cz++) {
+      for (let cx = Math.max(0, c0); cx <= Math.min(CHUNKS - 1, c1); cx++) {
+        const list = this.solids[cz * CHUNKS + cx];
+        for (let i = 0; i < list.length; i += 3) {
+          const dx = list[i] - x;
+          const dz = list[i + 1] - z;
+          const rr = list[i + 2] + r;
+          if (dx * dx + dz * dz < rr * rr) out.push(list[i], list[i + 1], list[i + 2]);
+        }
+      }
+    }
   }
 
   biomeAt(x: number, z: number): Biome {
@@ -312,6 +343,10 @@ export class Terrain {
       if (r > shore + high) continue;
       spireAt.push({ x, y: h - 0.2, z, yaw, s: sc });
     }
+    const hit = this.solids[cz * CHUNKS + cx];
+    for (const t of treeAt) hit.push(t.x, t.z, 0.6 * t.s * 0.9);
+    for (const r of rockAt) hit.push(r.x, r.z, 1.15 * r.s);
+    for (const r of spireAt) hit.push(r.x, r.z, 0.5 * r.s);
     trees.place(treeAt, into);
     rocks.place(rockAt, into);
     spires.place(spireAt, into);

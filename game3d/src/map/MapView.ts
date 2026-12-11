@@ -1,16 +1,20 @@
-// ?map: the overworld on its own. A free-fly camera over the terrain, with a debug overlay (fps, position,
-// biome, minimap), so the map can be looked at and tested before the truck, convoy and outposts exist.
+// ?map: the overworld on its own, with a debug overlay (fps, position, biome, minimap), so the map and the
+// vehicle can be looked at and tested before the convoy and outposts exist.
 //
-// Controls: click the view to capture the mouse, WASD move, Space / E up, C / Q down, Shift fast, Ctrl slow,
-// mouse wheel changes speed, arrow keys look (touchpad), F fly / walk, 1-5 jump to a place, P hides the overlay.
+// Default: drive the snow truck. W / S gas and brake (reverse), A / D steer, Space handbrake, C chase / cab / overview
+// camera, mouse wheel zooms, mouse looks around (it drifts back), R puts the truck back on the plateau.
+// V switches to a free-fly camera (WASD, Space / E up, C / Q down, Shift fast, wheel speed, F walk). ?fly starts there.
+// 1-5 jump to a place, P hides the overlay. A gamepad drives too: left stick steers, RT gas, LT brake, A handbrake, Y camera.
 
 import * as THREE from "three";
 import { fitStage } from "../core/fit";
-import { clamp } from "../core/math";
+import { angleDiff, clamp } from "../core/math";
 import { createStage, type Stage } from "../render/stage";
+import { Truck, TRUCK, type TruckEnv, type TruckInput } from "../sim/Truck";
 import { createSky } from "../world/level-sky";
 import { createWeather } from "../world/level-weather";
 import { MAP, Terrain, type Biome } from "./Terrain";
+import { WHEEL, WHEEL_POS, createTruckView, type TruckView } from "./TruckModel";
 
 /** Fog and view range in meters. The map is 1600 m across; the fog hides everything beyond ~420 m. */
 const VIEW_RANGE = { fogNear: 150, fogFar: 470, far: 1100 };
@@ -26,6 +30,8 @@ interface Place {
   up: number;
   yaw: number;
   pitch: number;
+  /** Where the truck goes instead, when driving (the camera spot above can be a long way off). */
+  drive?: { x: number; z: number; yaw: number };
 }
 
 export class MapView {
@@ -35,7 +41,25 @@ export class MapView {
   readonly camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.2, VIEW_RANGE.far);
   readonly places: Place[] = [];
 
+  /** What the keys do: drive the truck, or fly the camera. */
+  private control: "drive" | "fly" = "drive";
   private mode: "fly" | "walk" = "fly";
+  readonly truck = new Truck();
+  private truckView: TruckView = createTruckView();
+  private env: TruckEnv;
+  private acc = 0;
+  /** 0 chase, 1 cab, 2 overview. */
+  camMode = 0;
+  private camYaw = 0;
+  private yawOff = 0;
+  private pitchOff = 0;
+  private lastLook = -10;
+  private zoom = 1;
+  private camPos = new THREE.Vector3();
+  private snapCam = true;
+  private fov = 66;
+  private body = { y: 0, pitch: 0, roll: 0, spin: 0 };
+  private pad = { camHeld: false };
   private pos = new THREE.Vector3(0, 30, 70);
   private yaw = 0;
   private pitch = -0.28;
@@ -64,7 +88,15 @@ export class MapView {
     scene.background = new THREE.Color(HAZE);
     this.terrain = new Terrain(Number(q.get("seed") ?? 7) | 0);
     this.sky.mesh.renderOrder = 3;
-    scene.add(this.terrain.group, this.sky.mesh, this.weather.snow);
+    scene.add(this.terrain.group, this.sky.mesh, this.weather.snow, this.truckView.root);
+    this.env = {
+      heightAt: (x, z) => this.terrain.heightAt(x, z),
+      gripAt: (x, z) => this.terrain.gripAt(x, z),
+      limit: MAP.size / 2 - 8,
+      obstacles: (x, z, r, out) => this.terrain.solidsNear(x, z, r, out),
+    };
+    this.control = q.has("fly") ? "fly" : "drive";
+    this.truck.reset(0, 24, 0);
 
     this.findPlaces();
     this.overlay = document.createElement("div");
@@ -116,7 +148,7 @@ export class MapView {
     // Look toward the middle of the map from each place.
     const face = (x: number, z: number) => (Math.atan2(-x, -z) * 180) / Math.PI;
     this.places.push(
-      { name: "plateau", x: 0, z: 70, up: 26, yaw: 0, pitch: -0.3 },
+      { name: "plateau", x: 0, z: 70, up: 26, yaw: 0, pitch: -0.3, drive: { x: 0, z: 24, yaw: 0 } },
       { name: "frozen lake", x: lake.x * 0.9, z: lake.z * 0.9 + 40, up: 18, yaw: face(lake.x, lake.z + 40) + 180, pitch: -0.2 },
       { name: "highest peak", x: peak.x * 0.85, z: peak.z * 0.85, up: 40, yaw: face(peak.x, peak.z), pitch: -0.1 },
       { name: "pine forest", x: forest.x, z: forest.z, up: 6, yaw: 30, pitch: -0.05 },
@@ -128,6 +160,12 @@ export class MapView {
     this.pos.set(p.x, this.terrain.heightAt(p.x, p.z) + p.up, p.z);
     this.yaw = (p.yaw * Math.PI) / 180;
     this.pitch = p.pitch;
+    if (this.control === "drive") {
+      // Put the truck there instead, with the same heading, and let the camera catch up at once.
+      const d = p.drive ?? { x: p.x, z: p.z, yaw: this.yaw };
+      this.truck.reset(d.x, d.z, d.yaw);
+      this.snapCam = true;
+    }
   }
 
   // ------------------------------------------------------------------ input
@@ -136,7 +174,12 @@ export class MapView {
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
-      if (e.code === "KeyF") this.mode = this.mode === "fly" ? "walk" : "fly";
+      if (e.code === "KeyV") this.toggleControl();
+      else if (e.code === "KeyC" && this.control === "drive") this.camMode = (this.camMode + 1) % 3;
+      else if (e.code === "KeyR" && this.control === "drive") {
+        this.truck.reset(0, 24, 0);
+        this.snapCam = true;
+      } else if (e.code === "KeyF" && this.control === "fly") this.mode = this.mode === "fly" ? "walk" : "fly";
       else if (e.code === "KeyP") this.setOverlay(!this.showOverlay);
       else if (/^Digit[1-5]$/.test(e.code)) {
         const p = this.places[Number(e.code.slice(5)) - 1];
@@ -151,16 +194,42 @@ export class MapView {
     });
     window.addEventListener("mousemove", (e) => {
       if (document.pointerLockElement !== canvas) return;
+      if (this.control === "drive") {
+        // Look around the truck; the view drifts back behind it when the mouse is still.
+        const lim = this.camMode === 1 ? 2.2 : Math.PI;
+        this.yawOff = clamp(this.yawOff - e.movementX * 0.0022, -lim, lim);
+        this.pitchOff = clamp(this.pitchOff - e.movementY * 0.0022, -0.6, 0.9);
+        this.lastLook = this.time;
+        return;
+      }
       this.yaw -= e.movementX * 0.0022;
       this.pitch = clamp(this.pitch - e.movementY * 0.0022, -1.5, 1.5);
     });
     window.addEventListener(
       "wheel",
       (e) => {
-        this.speed = clamp(this.speed * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 4, 400);
+        const k = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        if (this.control === "drive") this.zoom = clamp(this.zoom / k, 0.45, 4);
+        else this.speed = clamp(this.speed * k, 4, 400);
       },
       { passive: true },
     );
+  }
+
+  private toggleControl() {
+    if (this.control === "drive") {
+      // Fly: start from where the camera is now.
+      this.control = "fly";
+      this.fov = 66;
+      this.camera.fov = 66;
+      this.camera.updateProjectionMatrix();
+      this.pos.copy(this.camera.position);
+      this.pitch = this.camera.rotation.x;
+      this.yaw = this.camera.rotation.y;
+    } else {
+      this.control = "drive";
+      this.snapCam = true;
+    }
   }
 
   private setOverlay(on: boolean) {
@@ -176,8 +245,13 @@ export class MapView {
     this.last = now;
     const dt = Math.min(real, 0.1);
     this.time += dt;
-    this.move(dt);
-    this.updateCamera();
+    this.stepTruck(dt);
+    this.poseTruck(dt);
+    if (this.control === "drive") this.driveCamera(dt);
+    else {
+      this.move(dt);
+      this.updateCamera();
+    }
     const t = this.terrain;
     this.hud.shown = t.cull(this.pos.x, this.pos.z, VIEW_RANGE.fogFar + 20);
     this.weather.update(this.time);
@@ -188,6 +262,125 @@ export class MapView {
     this.measure(real);
     this.updateOverlay();
   };
+
+  /** Pedals and wheel from the keyboard or a gamepad. */
+  private readDriveInput(): TruckInput {
+    const k = this.keys;
+    const key = (...codes: string[]) => codes.some((c) => k.has(c));
+    let throttle = (key("KeyW", "ArrowUp") ? 1 : 0) - (key("KeyS", "ArrowDown") ? 1 : 0);
+    let steer = (key("KeyD", "ArrowRight") ? 1 : 0) - (key("KeyA", "ArrowLeft") ? 1 : 0);
+    let handbrake = key("Space");
+    const pad = navigator.getGamepads?.().find((g) => g?.connected);
+    if (pad) {
+      const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : v);
+      steer = steer || dz(pad.axes[0] ?? 0);
+      throttle = throttle || (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0);
+      handbrake = handbrake || !!pad.buttons[0]?.pressed;
+      const y = !!pad.buttons[3]?.pressed;
+      if (y && !this.pad.camHeld) this.camMode = (this.camMode + 1) % 3;
+      this.pad.camHeld = y;
+    }
+    // Only the truck when it is being driven.
+    if (this.control !== "drive") return { throttle: 0, steer: 0, handbrake: false };
+    return { throttle, steer, handbrake };
+  }
+
+  /** Run the truck on a fixed 60 Hz step, whatever the frame rate. */
+  private stepTruck(dt: number) {
+    const STEP = 1 / 60;
+    this.acc = Math.min(this.acc + dt, 0.25);
+    const inp = this.readDriveInput();
+    while (this.acc >= STEP) {
+      this.truck.step(STEP, inp, this.env);
+      this.acc -= STEP;
+    }
+  }
+
+  /** Put the truck model where the sim says, resting on the ground at each wheel, leaning with its weight. */
+  private poseTruck(dt: number) {
+    const tr = this.truck;
+    const s = tr.s;
+    const v = this.truckView;
+    const b = this.body;
+    const { fx, fz, rx, rz } = tr.dirs();
+    const h: number[] = [];
+    for (const [lx, lz] of WHEEL_POS) h.push(this.terrain.heightAt(s.x + rx * lx - fx * lz, s.z + rz * lx - fz * lz));
+    const front = (h[0] + h[1]) / 2;
+    const rear = (h[2] + h[3]) / 2;
+    const left = (h[0] + h[2]) / 2;
+    const right = (h[1] + h[3]) / 2;
+    const k = Math.min(1, dt * 8);
+    // The ground's slope under the wheels, then the weight shift: nose dives under braking, leans out in a turn.
+    const pitch = Math.atan2(front - rear, TRUCK.wheelbase) + clamp(tr.accelLong * 0.011, -0.07, 0.07);
+    const roll = Math.atan2(right - left, TRUCK.track) - clamp(tr.accelLat * 0.011, -0.08, 0.08);
+    b.y += ((front + rear) / 2 - b.y) * Math.min(1, dt * 14);
+    b.pitch += (pitch - b.pitch) * k;
+    b.roll += (roll - b.roll) * k;
+    b.spin -= (tr.forwardSpeed / WHEEL.radius) * dt;
+    v.root.position.set(s.x, b.y, s.z);
+    v.root.rotation.set(b.pitch, s.yaw, b.roll);
+    v.steerPivots.forEach((p, i) => {
+      if (i < 2) p.rotation.y = -s.steerAngle;
+    });
+    v.spinners.forEach((sp) => (sp.rotation.x = b.spin));
+    v.cab.visible = !(this.control === "drive" && this.camMode === 1);
+  }
+
+  /** Chase, cab and overview cameras. They follow with some lag, which is most of what makes the truck feel heavy. */
+  private driveCamera(dt: number) {
+    const tr = this.truck;
+    const s = tr.s;
+    const c = this.camera;
+    const speed = Math.abs(tr.forwardSpeed);
+    if (this.time - this.lastLook > 1.4) {
+      const d = Math.exp(-dt * 2.2);
+      this.yawOff *= d;
+      this.pitchOff *= d;
+    }
+    // Heading with a lag; a snap after a teleport.
+    this.camYaw = this.snapCam ? s.yaw : this.camYaw + angleDiff(this.camYaw, s.yaw) * Math.min(1, dt * 2.8);
+    const fovTarget = 66 + Math.min(speed, 24) * 0.35;
+    this.fov += (fovTarget - this.fov) * Math.min(1, dt * 3);
+    if (Math.abs(c.fov - this.fov) > 0.05) {
+      c.fov = this.fov;
+      c.updateProjectionMatrix();
+    }
+    const ground = this.truckView.root.position.y;
+
+    if (this.camMode === 1) {
+      // In the cab: the view is bolted to the body, so it rocks over bumps.
+      this.truckView.root.updateMatrixWorld();
+      const eye = this.truckView.root.localToWorld(new THREE.Vector3(0, 2.85, -0.3));
+      const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitchOff, this.yawOff, 0, "YXZ"));
+      c.position.copy(eye);
+      c.quaternion.copy(this.truckView.root.quaternion).multiply(look);
+      this.camPos.copy(eye);
+      this.snapCam = false;
+      return;
+    }
+
+    const yawTotal = this.camYaw + this.yawOff;
+    const back = { x: Math.sin(yawTotal), z: Math.cos(yawTotal) };
+    let want: THREE.Vector3;
+    let aim: THREE.Vector3;
+    if (this.camMode === 2) {
+      const H = 62 * this.zoom;
+      want = new THREE.Vector3(s.x + back.x * H * 0.5, ground + H, s.z + back.z * H * 0.5);
+      aim = new THREE.Vector3(s.x - back.x * 4, ground + 1, s.z - back.z * 4);
+    } else {
+      const dist = (9.6 + speed * 0.17) * this.zoom;
+      const height = (3.5 + speed * 0.05 + this.pitchOff * 8) * Math.sqrt(this.zoom);
+      want = new THREE.Vector3(s.x + back.x * dist, ground + height, s.z + back.z * dist);
+      aim = new THREE.Vector3(s.x - back.x * (3 + speed * 0.2), ground + 1.9 + this.pitchOff * 2, s.z - back.z * (3 + speed * 0.2));
+    }
+    if (this.snapCam) this.camPos.copy(want);
+    else this.camPos.lerp(want, Math.min(1, dt * (this.camMode === 2 ? 4 : 6.5)));
+    this.snapCam = false;
+    // Never under the snow.
+    this.camPos.y = Math.max(this.camPos.y, this.terrain.heightAt(this.camPos.x, this.camPos.z) + 1.1);
+    c.position.copy(this.camPos);
+    c.lookAt(aim);
+  }
 
   private move(dt: number) {
     const k = this.keys;
@@ -274,7 +467,7 @@ export class MapView {
     this.overlay.className = "mp";
     this.panel.className = "panel";
     this.hint.className = "hint";
-    this.hint.textContent = "click to look · WASD move · Space/E up · C/Q down · Shift fast · wheel speed · F walk · 1-5 places · P hide";
+    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · R reset · V fly · 1-5 places · P hide";
     const wrap = document.createElement("div");
     wrap.className = "mini";
     this.mini.width = 176;
@@ -318,9 +511,10 @@ export class MapView {
 
   private updateOverlay() {
     if (!this.showOverlay) return;
-    const p = this.pos;
+    const p = this.control === "drive" ? this.truckView.root.position : this.pos;
     const t = this.terrain;
-    const heading = ((((-this.yaw * 180) / Math.PI) % 360) + 360) % 360;
+    const yawNow = this.control === "drive" ? this.truck.s.yaw : this.yaw;
+    const heading = ((((-yawNow * 180) / Math.PI) % 360) + 360) % 360;
     const info = this.stage.renderer.info.render;
     const h = this.hud;
     this.panel.textContent =
@@ -329,7 +523,10 @@ export class MapView {
       `calls ${info.calls}  tris ${(info.triangles / 1000).toFixed(0)}k  chunks ${h.shown}/${(MAP.size / MAP.chunk) ** 2}\n` +
       `x ${p.x.toFixed(0)}  y ${p.y.toFixed(0)}  z ${p.z.toFixed(0)}  hdg ${heading.toFixed(0)}°\n` +
       `${t.biomeAt(p.x, p.z)} · ground ${t.heightAt(p.x, p.z).toFixed(0)} m\n` +
-      `${this.mode} · speed ${this.speed.toFixed(0)} m/s`;
+      (this.control === "drive"
+        ? `truck ${(Math.abs(this.truck.forwardSpeed) * 3.6).toFixed(0)} km/h${this.truck.forwardSpeed < -0.5 ? " R" : ""}  grip ${(this.truck.grip * 100).toFixed(0)}%  slide ${this.truck.slideSpeed.toFixed(1)}\n` +
+          `camera ${["chase", "cab", "overview"][this.camMode]}  x${this.zoom.toFixed(1)}`
+        : `${this.mode} · speed ${this.speed.toFixed(0)} m/s`);
     const k = this.mini.parentElement!.clientWidth || 176;
     this.miniDot.style.left = `${((p.x / MAP.size + 0.5) * k).toFixed(1)}px`;
     this.miniDot.style.top = `${((p.z / MAP.size + 0.5) * k).toFixed(1)}px`;
@@ -337,7 +534,7 @@ export class MapView {
 
   // ------------------------------------------------------------------ test hooks (window.map)
 
-  /** Put the camera somewhere: meters for x / z / up (height above ground), degrees for yaw / pitch. */
+  /** Put the camera (or, when driving, the truck) somewhere: meters for x / z / up (height above ground), degrees for yaw / pitch. */
   tp(x: number, z: number, up = 30, yawDeg = 0, pitchDeg = -15) {
     this.goTo({ name: "tp", x, z, up, yaw: yawDeg, pitch: (pitchDeg * Math.PI) / 180 });
   }
@@ -357,10 +554,59 @@ export class MapView {
       verts: this.terrain.stats.verts,
       buildMs: this.terrain.buildMs,
       timing: this.terrain.timing,
-      pos: { x: this.pos.x, y: this.pos.y, z: this.pos.z },
+      pos: this.control === "drive" ? { x: this.truck.s.x, y: this.truckView.root.position.y, z: this.truck.s.z } : { x: this.pos.x, y: this.pos.y, z: this.pos.z },
+      control: this.control,
+      cam: this.camMode,
+      truck: { speed: this.truck.forwardSpeed, slide: this.truck.slideSpeed, yaw: this.truck.s.yaw, grip: this.truck.grip, hit: this.truck.hit, t: this.truck.s.t },
       mode: this.mode,
       res: this.quality.scale,
     };
+  }
+
+  /**
+   * Test hook: drive a fresh truck for `seconds` without drawing and report where it ended. `env` is the real map,
+   * or a flat plain / ramp with a chosen grip and solid circles ([x, z, radius, ...]), so the physics can be tested alone.
+   */
+  simulate(
+    o: { x?: number; z?: number; yawDeg?: number; speed?: number; env?: "map" | { grip?: number; slope?: number; solids?: number[] } },
+    input: TruckInput | ((t: number, tr: Truck) => TruckInput),
+    seconds: number,
+  ) {
+    const e = o.env ?? "map";
+    const env: TruckEnv =
+      e === "map"
+        ? this.env
+        : {
+            heightAt: (x) => (e.slope ?? 0) * x,
+            gripAt: () => e.grip ?? 0.55,
+            limit: 1e6,
+            obstacles: (x, z, r, out) => {
+              const sol = e.solids ?? [];
+              for (let i = 0; i < sol.length; i += 3) {
+                const dx = sol[i] - x;
+                const dz = sol[i + 1] - z;
+                const rr = sol[i + 2] + r;
+                if (dx * dx + dz * dz < rr * rr) out.push(sol[i], sol[i + 1], sol[i + 2]);
+              }
+            },
+          };
+    const tr = new Truck();
+    tr.reset(o.x ?? 0, o.z ?? 0, ((o.yawDeg ?? 0) * Math.PI) / 180, o.speed ?? 0);
+    const x0 = tr.s.x;
+    const z0 = tr.s.z;
+    let path = 0;
+    let hit = 0;
+    let top = 0;
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      const px = tr.s.x;
+      const pz = tr.s.z;
+      tr.step(1 / 60, typeof input === "function" ? input(tr.s.t, tr) : input, env);
+      path += Math.hypot(tr.s.x - px, tr.s.z - pz);
+      hit = Math.max(hit, tr.hit);
+      top = Math.max(top, Math.abs(tr.forwardSpeed));
+    }
+    const s = tr.s;
+    return { x: s.x, z: s.z, yaw: s.yaw, speed: tr.forwardSpeed, slide: tr.slideSpeed, yawRate: s.yawRate, hit, top, path, dx: s.x - x0, dz: s.z - z0, t: s.t };
   }
 
   clean(on: boolean) {

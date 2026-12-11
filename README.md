@@ -70,10 +70,26 @@ one. Changes are saved in the browser. Pause → **EXIT TO TITLE** leaves the ru
 ### The overworld (work in progress)
 
 `?map` opens the new mountain country on its own: a big, closed-in snow land of dunes, ridges, frozen lakes and pine forests,
-ringed by high peaks, with a flat plateau in the middle for the mansion. Fly around: click the view, WASD to move, Space / E up,
-C / Q down, Shift fast, mouse wheel for speed, `F` to walk on the ground, `1`-`5` to jump to a lake, a peak, a forest and the rim,
-`P` to hide the overlay. `?seed=N` makes a different land, `?clean` hides the overlay. Check it with `node tools/mapcheck.mjs`.
+ringed by high peaks, with a flat plateau in the middle for the mansion. You drive a heavy snow truck on it.
 
+| Action | Keyboard | Gamepad |
+|---|---|---|
+| Gas / brake and reverse | W / S | RT / LT |
+| Steer | A / D | Left stick |
+| Handbrake (slide) | Space | A |
+| Camera: chase / cab / overview | C | Y |
+| Zoom, look around | Mouse wheel; click, then move the mouse | |
+| Put the truck back on the plateau | R | |
+| Free-fly camera instead (`?fly` starts in it) | V | |
+| Jump to a lake, peak, forest, the rim | 1-5 | |
+| Hide the overlay | P | |
+
+The truck is built to feel heavy: it takes about 9 seconds to reach 60 km/h, tops out near 75, steers slowly and understeers
+at speed, slides sideways (a lot on the ice of the frozen lakes, or with the handbrake), is pulled by hills, and stops dead
+against trees and boulders. `?seed=N` makes a different land, `?clean` hides the overlay.
+Check it all with `node tools/mapcheck.mjs` (the dev server must be running).
+
+![Chase camera](docs/media/map/04-truck-chase.png)
 ![Ridges and a frozen lake](docs/media/map/03-ridges.png)
 
 Shortcuts: `?boss` jumps to the RIMEJAWs, `?wave=4` starts at the icefall wave, `?coop` opens on 2 players, `?fps` shows the frame rate.

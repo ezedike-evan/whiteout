@@ -1,5 +1,6 @@
-// Overworld checks (?map): the terrain builds, it is deterministic, the camera stays inside the map, and the frame
-// cost is acceptable on this machine's GPU. Needs the dev server (npm run dev) on :5200.
+// Overworld checks (?map): the terrain builds, it is deterministic, the camera stays inside the map, the truck
+// drives like a heavy truck (numbers below), and the frame cost is acceptable on this machine's GPU.
+// Needs the dev server (npm run dev) on :5200.
 //
 //   node tools/mapcheck.mjs [--port 9361] [--url http://localhost:5200] [--frames 240] [--min-fps 40]
 //
@@ -15,6 +16,7 @@ const PORT = Number(arg("port", 9361));
 const URL = arg("url", "http://localhost:5200");
 const FRAMES = Number(arg("frames", 240));
 const MIN_FPS = Number(arg("min-fps", 40));
+const FRAMES_TOO = !process.argv.includes("--no-frames");
 
 const b = await launch({ port: PORT, extra: ["--disable-gpu-vsync", "--disable-frame-rate-limit"] });
 let failed = 0;
@@ -23,7 +25,7 @@ const check = (ok, what, detail = "") => {
   if (!ok) failed++;
 };
 
-await b.goto(`${URL}/?map&noauto&clean`);
+await b.goto(`${URL}/?map&fly&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 
 // 1. Built, and what is in it.
@@ -35,11 +37,11 @@ check(info.trees > 2000 && info.rocks > 500, "map is populated");
 const sample = await b.evalJs(`(() => { const t = map.terrain; const a = []; for (let i = 0; i < 40; i++) a.push(t.heightAt(i * 37 - 700, i * 19 - 300)); return a; })()`);
 const again = await b.evalJs(`(() => { const t = map.terrain; const a = []; for (let i = 0; i < 40; i++) a.push(t.heightAt(i * 37 - 700, i * 19 - 300)); return a; })()`);
 check(JSON.stringify(sample) === JSON.stringify(again), "same seed gives the same ground");
-await b.goto(`${URL}/?map&noauto&clean&seed=99`);
+await b.goto(`${URL}/?map&fly&noauto&clean&seed=99`);
 await b.waitFor("window.map?.ready", 120000);
 const other = await b.evalJs(`(() => { const t = map.terrain; const a = []; for (let i = 0; i < 40; i++) a.push(t.heightAt(i * 37 - 700, i * 19 - 300)); return a; })()`);
 check(JSON.stringify(sample) !== JSON.stringify(other), "a different seed gives different ground");
-await b.goto(`${URL}/?map&noauto&clean`);
+await b.goto(`${URL}/?map&fly&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 
 // 3. The land is wild but bounded: tall peaks on the rim, flat plateau in the middle.
@@ -55,7 +57,72 @@ await b.evalJs("new Promise((r) => requestAnimationFrame(() => requestAnimationF
 const edge = (await b.evalJs("map.info()")).pos;
 check(Math.abs(edge.x) <= 800 && Math.abs(edge.z) <= 800, "camera is held inside the map", `at ${edge.x.toFixed(0)}, ${edge.z.toFixed(0)}`);
 
-// 5. Frame cost at several places.
+
+// 4. The truck's physics, on flat ground and ramps with chosen grip (no drawing, run as fast as the CPU goes).
+const sim = (js) => b.evalJs(`(() => { ${js} })()`);
+const GAS = "{ throttle: 1, steer: 0, handbrake: false }";
+const accel = await sim(`let t60 = null; const r = map.simulate({ env: { grip: 0.55 } }, (t, tr) => { if (t60 === null && tr.forwardSpeed >= 16.67) t60 = t; return ${GAS}; }, 40); return { t60, top: r.top };`);
+check(accel.t60 > 5 && accel.t60 < 11, "heavy: 0 to 60 km/h takes 5-11 s", `${accel.t60?.toFixed(1)} s`);
+check(accel.top > 18 && accel.top < 21.6, "top speed 65-76 km/h", `${(accel.top * 3.6).toFixed(0)} km/h`);
+const brake = (grip) => sim(`let stop = null, dist = null; map.simulate({ speed: 16.67, env: { grip: ${grip} } }, (t, tr) => { if (stop === null && t > 0.3 && tr.forwardSpeed < 0.2) { stop = t; dist = -tr.s.z; } return { throttle: -1, steer: 0, handbrake: false }; }, 25); return { stop, dist };`);
+const snowStop = await brake(0.55);
+const iceStop = await brake(0.25);
+check(snowStop.dist > 20 && snowStop.dist < 42, "braking from 60 km/h on snow takes 20-42 m", `${snowStop.dist.toFixed(0)} m, ${snowStop.stop?.toFixed(1)} s`);
+check(iceStop.dist > snowStop.dist * 1.8, "ice: much longer to stop", `${iceStop.dist.toFixed(0)} m versus ${snowStop.dist.toFixed(0)} m`);
+const turn = (speed, extra = "") => sim(`let rad = null, slide = 0; const r = map.simulate({ speed: ${speed}, env: { grip: 0.55 } }, (t, tr) => { if (t >= 2.5 && rad === null) { rad = Math.hypot(tr.forwardSpeed, tr.slideSpeed) / Math.max(1e-3, Math.abs(tr.s.yawRate)); slide = Math.abs(tr.slideSpeed); } return { throttle: 0.5, steer: 1, handbrake: ${extra || "false"} }; }, 3); return { rad, yaw: r.yaw, slide };`);
+const slow = await turn(8);
+const fast = await turn(20);
+const brakeTurn = await turn(15, "true");
+const steady = await turn(15);
+check(slow.yaw < -1, "steering right turns the truck right (heading falls)", `${slow.yaw.toFixed(2)} rad`);
+check(slow.rad > 8 && slow.rad < 30, "slow turn radius 8-30 m", `${slow.rad.toFixed(0)} m`);
+check(fast.rad > 40, "understeers at speed: radius over 40 m at 72 km/h", `${fast.rad.toFixed(0)} m`);
+check(brakeTurn.slide > steady.slide + 1, "handbrake turn slides sideways", `${brakeTurn.slide.toFixed(1)} versus ${steady.slide.toFixed(1)} m/s`);
+const climb = (slope) => sim(`const r = map.simulate({ yawDeg: -90, env: { grip: 0.55, slope: ${slope} } }, ${GAS}, 10); return { dx: r.dx, speed: r.speed };`);
+const gentle = await climb(0.2);
+const steep = await climb(0.5);
+check(gentle.dx > 30 && steep.dx < 15, "hills pull on it: climbs a 20% slope, stalls on a 50% one", `${gentle.dx.toFixed(0)} m versus ${steep.dx.toFixed(0)} m in 10 s`);
+const park = (slope) => sim(`const r = map.simulate({ yawDeg: -90, env: { grip: 0.55, slope: ${slope} } }, { throttle: 0, steer: 0, handbrake: false }, 6); return { dx: r.dx };`);
+const flatPark = await park(0.1);
+const steepPark = await park(0.6);
+check(Math.abs(flatPark.dx) < 0.5 && steepPark.dx < -5, "parks on a gentle slope, rolls back on a steep one", `${flatPark.dx.toFixed(1)} m versus ${steepPark.dx.toFixed(1)} m`);
+const crash = await sim(`return map.simulate({ z: 0, speed: 15, env: { grip: 0.55, solids: [0, -30, 0.7] } }, ${GAS}, 6);`);
+check(crash.z > -26.4 && crash.hit > 5 && Math.abs(crash.speed) < 2, "a tree stops the truck and does not let it through", `nose circle ends ${(crash.z - 1.7 + 30).toFixed(1)} m past the trunk centre, hit ${crash.hit.toFixed(1)} m/s`);
+const runA = await sim(`return JSON.stringify(map.simulate({ x: 10, z: 10, speed: 5 }, (t) => ({ throttle: Math.sin(t), steer: Math.cos(t * 0.7), handbrake: t > 4 }), 12));`);
+const runB = await sim(`return JSON.stringify(map.simulate({ x: 10, z: 10, speed: 5 }, (t) => ({ throttle: Math.sin(t), steer: Math.cos(t * 0.7), handbrake: t > 4 }), 12));`);
+check(runA === runB, "the same inputs drive the same route, twice");
+const onMap = await sim(`const r = map.simulate({ x: 0, z: 24 }, (t) => ({ throttle: 1, steer: Math.sin(t * 0.5), handbrake: false }), 40); return { ok: Number.isFinite(r.x) && Number.isFinite(r.z) && Math.abs(r.x) <= 800 && Math.abs(r.z) <= 800, x: r.x, z: r.z };`);
+check(onMap.ok, "40 s on the real map stays finite and inside it", `ends at ${onMap.x.toFixed(0)}, ${onMap.z.toFixed(0)}`);
+
+// 5. The truck on the real map in the page: drive it with the keys and see it move.
+await b.goto(`${URL}/?map&noauto&clean`);
+await b.waitFor("window.map?.ready", 120000);
+const press = (type, code) => b.evalJs(`window.dispatchEvent(new KeyboardEvent('${type}', { code: '${code}' }))`);
+const drive = (sec) => b.evalJs(`new Promise((r) => { const t0 = map.truck.s.t; const f = () => map.truck.s.t > t0 + ${sec} ? r(map.info()) : requestAnimationFrame(f); f(); })`);
+const before = (await b.evalJs("map.info()")).pos;
+await press("keydown", "KeyW");
+const mid = await drive(3);
+await press("keydown", "KeyD");
+const after = await drive(2);
+await press("keyup", "KeyD");
+await press("keyup", "KeyW");
+check(mid.control === "drive" && mid.truck.speed > 5, "W drives the truck in the page", `${(mid.truck.speed * 3.6).toFixed(0)} km/h after 3 s`);
+check(Math.hypot(after.pos.x - before.x, after.pos.z - before.z) > 15 && after.truck.yaw < mid.truck.yaw - 0.2, "D steers it right", `moved ${Math.hypot(after.pos.x - before.x, after.pos.z - before.z).toFixed(0)} m`);
+for (let cam = 1; cam <= 3; cam++) {
+  await press("keydown", "KeyC");
+  await press("keyup", "KeyC");
+  await drive(0.2);
+  const i = await b.evalJs("map.info()");
+  check(i.cam === cam % 3, `C cycles the camera (${["chase", "cab", "overview"][i.cam]})`);
+}
+await press("keydown", "KeyR");
+await press("keyup", "KeyR");
+const reset = await drive(0.2);
+check(Math.hypot(reset.pos.x, reset.pos.z - 24) < 3, "R puts the truck back on the plateau");
+await b.goto(`${URL}/?map&fly&noauto&clean`);
+await b.waitFor("window.map?.ready", 120000);
+
+// 6. Frame cost at several places.
 const spots = [
   ["plateau", "map.tp(0, 70, 26, 0, -17)"],
   ["frozen lake", "map.tp(...map.places[1] ? [map.places[1].x, map.places[1].z, 18, map.places[1].yaw, -11] : [0,0,10,0,0])"],
@@ -63,7 +130,7 @@ const spots = [
   ["pine forest", "map.tp(map.places[3].x, map.places[3].z, 6, 30, -3)"],
   ["high above", "map.tp(0, 0, 200, 0, -45)"],
 ];
-for (const [name, js] of spots) {
+for (const [name, js] of FRAMES_TOO ? spots : []) {
   await b.evalJs(js);
   const r = await b.evalJs(`new Promise((resolve) => {
     const times = []; let last = performance.now(), calls = 0, tris = 0;
