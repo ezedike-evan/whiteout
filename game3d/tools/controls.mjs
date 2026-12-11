@@ -1,5 +1,5 @@
 // Headless checks for who controls what: 1-player pad ownership, the 2-player join screen (keyboard
-// halves and pads), remapped keys, the Yeti heal circle, and exit to title. Gamepads are faked by
+// halves and pads), remapped keys, the Cub's healing circle, and exit to title. Gamepads are faked by
 // replacing navigator.getGamepads in the page. Waits on game state only.
 //
 //   node tools/controls.mjs [--port 9347] [--url http://localhost:5200]
@@ -60,27 +60,44 @@ const open = async (query) => {
 };
 
 try {
-  // ------------------------------------------------------------ heal circle
+  // ------------------------------------------------------------ the Cub's healing circle
   await open("");
   await js("g.start(1); g.debug.god = false; return true;");
   await b.waitFor("game.arena.ticks > 60", 30000, 15);
-  await js("a.enemies.length = 0; a.timers.length = 0; a.state = 'between'; p.hp = 40; c.healCd = 0; g.input.inject('heal'); return true;");
-  await steps(3);
-  check(await js("return a.heals.length === 1 && c.healCd > 10"), "heal: the Yeti plants a circle and goes on cooldown");
+  await js("a.enemies.length = 0; a.timers.length = 0; a.state = 'between'; c.healCd = 0; return true;");
+  await steps(30);
+  check(await js("return a.heals.length === 0 && c.healing === null"), "heal: no circle while Lofi is healthy");
+  await js("p.hp = 25; c.x = p.x + 6; c.z = p.z; return true;");
+  await b.waitFor("game.arena.heals.length === 1", 8000, 10).catch(() => {});
+  check(await js("return a.heals.length === 1 && c.healCd > 10 && Math.hypot(a.heals[0].x - p.x, a.heals[0].z - p.z) < 1"), "heal: Lofi low on health -> the Cub runs over and plants a circle under them");
+  check(await js("return a.heals[0].r > 3.4"), "heal: the circle is big (about 3.6 m)");
+  const hp0 = await js("return p.hp");
   await steps(120);
   const hp = await js("return p.hp");
-  check(hp > 50 && hp < 60, "heal: about 6 HP a second while standing in it", hp.toFixed(1));
-  await js("p.x += 5; return true;");
-  const hp2 = await js("return p.hp");
-  await steps(60);
-  check(Math.abs((await js("return p.hp")) - hp2) < 0.01, "heal: nothing outside the circle");
-  await steps(260);
+  check(hp - hp0 > 9 && hp - hp0 < 15, "heal: about 6 HP a second while standing in it", (hp - hp0).toFixed(1));
+  await steps(300);
   check(await js("return a.heals.length === 0"), "heal: the circle is gone after 6 s");
-  await js("g.input.inject('heal'); return true;");
-  await steps(3);
+  await js("p.hp = 20; return true;");
+  await steps(60);
   check(await js("return a.heals.length === 0"), "heal: not again while cooling down");
 
+  // 2 players: a fallen Lofi gets a rescue circle from the Cub, even on cooldown and with no partner near.
+  await open("coop");
+  await js("g.start(2); g.debug.god = false; return true;");
+  await b.waitFor("game.arena.ticks > 60", 30000, 15);
+  await js("a.enemies.length = 0; a.timers.length = 0; a.state = 'between'; c.healCd = 9; p.x -= 8; c.x = q.x + 7; c.z = q.z; q.iframes = 0; a.hurtPlayer(q, 999, { x: q.x, z: q.z - 1 }, 1); return true;");
+  await steps(3);
+  check(await js("return q.dead && c.healing === q"), "rescue: the Cub heads for the fallen Lofi");
+  await b.waitFor("game.arena.heals.length === 1", 8000, 10).catch(() => {});
+  check(await js("return a.heals.length === 1 && Math.hypot(a.heals[0].x - q.x, a.heals[0].z - q.z) < 1"), "rescue: it plants the circle on them (cooldown or not)");
+  await b.waitFor("!game.arena.players[1].dead", 8000, 20).catch(() => {});
+  check(await js("return !q.dead && Math.hypot(p.x - q.x, p.z - q.z) > 4"), "rescue: the circle gets them back up without the partner");
+
   // ------------------------------------------------------------ remapped keys
+  await open("");
+  await js("g.start(1); g.debug.god = true; return true;");
+  await b.waitFor("game.arena.ticks > 60", 30000, 15);
+  await js("a.enemies.length = 0; a.timers.length = 0; a.state = 'between'; return true;");
   await js("const nb = JSON.parse(JSON.stringify(g.bindings)); nb.keys.solo.light = 'KeyZ'; g.bindings = nb; g.input.bindings = nb; return true;");
   await b.key("KeyZ");
   await b.waitFor("game.arena.players[0].state === 'attack'", 3000, 5).catch(() => {});

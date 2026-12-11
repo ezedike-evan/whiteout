@@ -410,9 +410,10 @@ export class Hud {
     this.cubTrail = Math.max(ch, this.cubTrail - dt * 0.5);
     this.cubBar.set(c.down ? 0 : ch, this.cubTrail);
 
-    // Yeti ability badges: toss (gold) and heal (mint).
+    // Yeti badges: toss (gold) and heal (mint).
     this.toss.set(c.tossCd, TUNE.toss.cd, c.down, s.keys.toss);
-    this.heal.set(c.healCd, TUNE.heal.cd, c.down, s.keys.heal);
+    // (The Cub heals on its own: the badge only shows when it is ready again.)
+    this.heal.set(c.healCd, TUNE.heal.cd, c.down, "+");
     this.order.set(c.down ? "DOWN" : ORDER_LABEL[c.order]);
     this.orderDown.set(c.down);
 
@@ -434,7 +435,7 @@ export class Hud {
       this.leftB = lb;
       this.leftC = lc;
       if (won) this.left.set(`${s.bossStage ? "Boss beaten" : `${s.kills} cleared`} in ${s.elapsed.toFixed(1)}s, best ${s.bestCombo} hits`);
-      else if (s.bossStage) this.left.set(la > 0 ? `+${la} imp${la > 1 ? "s" : ""}` : "");
+      else if (s.bossStage) this.left.set(la > 0 ? `+${la} ${la > 1 ? "enemies" : "enemy"}` : "");
       else this.left.set(`${la} left`);
     }
 
@@ -526,7 +527,9 @@ export class Hud {
     const bk = clamp(b.breakMeter / TUNE.boss.breakMax, 0, 1);
     this.breakBar.set(bk, bk);
     this.bossBroken.set(b.broken);
-    this.bossName.set(b.broken ? BOSS_STUNNED : BOSS_NAME);
+    // Two RIMEJAWs: the panel follows one, and says how many are still standing.
+    const many = (b.left ?? 1) > 1 ? `   ${b.left} LEFT` : "";
+    this.bossName.set((b.broken ? BOSS_STUNNED : BOSS_NAME) + many);
     // 2D: a gold wash over the meter with alpha 1 - (0.75 + 0.25 sin(now / 70)) while broken.
     this.glow.set(b.broken ? 0.25 - 0.25 * Math.sin(now / 70) : 0);
   }

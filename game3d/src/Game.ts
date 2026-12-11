@@ -18,6 +18,7 @@ import { FxRender } from "./render/FxRender";
 import { createStage, type Stage } from "./render/stage";
 import { drawShadows, drawTelegraphs } from "./render/Telegraphs";
 import type { CreateUI, HudState, ScreenPt, Settings, UI } from "./ui/contract";
+import { Boss } from "./sim/Boss";
 import { Arena } from "./world/Arena";
 import type { CreateLevel, Level } from "./world/levelTypes";
 
@@ -42,7 +43,6 @@ const NO_INPUT = (): Actions => ({
   dodge: false,
   toss: false,
   order: false,
-  heal: false,
   pause: false,
   camera: false,
   lock: false,
@@ -108,7 +108,7 @@ export class Game {
   private lockPt: ScreenPt = { x: 0, y: 0, visible: false };
   private lockPt2: ScreenPt = { x: 0, y: 0, visible: false };
   private hintKey = "";
-  private bossHud = { revealed: false, dead: false, hp: 0, maxHp: 1, broken: false, breakMeter: 0 };
+  private bossHud = { revealed: false, dead: false, hp: 0, maxHp: 1, broken: false, breakMeter: 0, left: 1 };
   private perf = { on: q.has("fps"), frames: 0, time: 0, fps: 0, ms: 0 };
   private quality = { auto: !q.has("noauto"), scale: 1, bad: 0, frames: 0, ms: 0 };
 
@@ -176,7 +176,7 @@ export class Game {
       player2: { hp: 1, maxHp: 1, dead: false, reviveK: 0 },
       lockOn2: null,
       cub: { hp: 1, maxHp: 1, down: false, order: "attack", tossCd: 0, healCd: 0 },
-      keys: { toss: "E", heal: "R" },
+      keys: { toss: "E" },
       hints: [],
       title: { phase: "pick", slots: [null, null] },
       wave: 0,
@@ -554,7 +554,7 @@ export class Game {
     for (const e of a.enemies) {
       if (!e.targetable) continue;
       left++;
-      if (e !== a.boss) imps++;
+      if (!(e instanceof Boss)) imps++;
     }
     h.enemiesLeft = left;
     h.impsLeft = imps;
@@ -573,6 +573,7 @@ export class Game {
       bh.maxHp = b.maxHp;
       bh.broken = b.broken;
       bh.breakMeter = b.breakMeter;
+      bh.left = a.bossesLeft;
       h.boss = bh;
     } else h.boss = null;
 
@@ -609,7 +610,6 @@ export class Game {
     const devs = this.playerDevs();
     const both = (act: ButtonAct) => [...new Set(devs.map((d) => label(d, act)))].join("/");
     h.keys.toss = both("toss");
-    h.keys.heal = both("heal");
     h.title.phase = this.titlePhase;
     h.title.slots[0] = this.joined[0] ? this.input.devName(this.joined[0]) : null;
     h.title.slots[1] = this.joined[1] ? this.input.devName(this.joined[1]) : null;
@@ -625,12 +625,12 @@ export class Game {
       return names.every((n) => n.length === 1) ? names.join("") : names.join("/");
     };
     const padLine = (prefix: string, look: boolean) =>
-      `${prefix}LEFT STICK move   ${look ? "RIGHT STICK look   " : ""}${padName(b.pad.dodge)} dodge   ${padName(b.pad.light)} attack   ${padName(b.pad.heavy)} heavy   ${padName(b.pad.toss)} yeti toss   ${padName(b.pad.order)} order   ${padName(b.pad.heal)} heal   ${look ? `${padName(b.pad.camera)} camera   ` : ""}${padName(b.pad.lock)} lock   START pause`;
+      `${prefix}LEFT STICK move   ${look ? "RIGHT STICK look   " : ""}${padName(b.pad.dodge)} dodge   ${padName(b.pad.light)} attack   ${padName(b.pad.heavy)} heavy   ${padName(b.pad.toss)} yeti toss   ${padName(b.pad.order)} order   ${look ? `${padName(b.pad.camera)} camera   ` : ""}${padName(b.pad.lock)} lock   START pause`;
     const keyLine = (prefix: string, sc: KeyScheme) => {
       const k = b.keys[sc];
       const n = (a: ButtonAct) => keyName(k[a]);
       const solo = sc === "solo";
-      return `${prefix}${moveKeys(sc)} move   ${solo ? "MOUSE look   " : ""}${n("dodge")} dodge   ${solo ? "CLICK/" : ""}${n("light")} attack   ${solo ? "RIGHT CLICK/" : ""}${n("heavy")} heavy   ${n("toss")} toss   ${n("order")} order   ${n("heal")} heal   ${solo ? `${n("camera")} camera   ` : ""}${n("lock")} lock   ESC pause`;
+      return `${prefix}${moveKeys(sc)} move   ${solo ? "MOUSE look   " : ""}${n("dodge")} dodge   ${solo ? "CLICK/" : ""}${n("light")} attack   ${solo ? "RIGHT CLICK/" : ""}${n("heavy")} heavy   ${n("toss")} toss   ${n("order")} order   ${solo ? `${n("camera")} camera   ` : ""}${n("lock")} lock   ESC pause`;
     };
     h.hints = devs.map((d, i) => {
       const prefix = this.arena.coop ? `P${i + 1}   ` : "";

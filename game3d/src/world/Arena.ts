@@ -26,7 +26,7 @@ export interface Shard {
   pz: number;
 }
 
-/** The Yeti's healing circle. `t` counts up to TUNE.heal.time. */
+/** The Cub's healing circle. `t` counts up to TUNE.heal.time. */
 export interface HealZone {
   x: number;
   z: number;
@@ -36,6 +36,8 @@ export interface HealZone {
   shown: Map<Actor, number>;
   /** Seconds to the next pulse ring / number. */
   beat: number;
+  /** Seconds to the next "+" floating up out of it. */
+  sparkle: number;
 }
 
 export const WAVES: EnemyKind[][] = [
@@ -43,6 +45,25 @@ export const WAVES: EnemyKind[][] = [
   ["imp", "archer", "imp", "imp", "archer"],
   ["brute", "imp", "archer", "imp", "imp", "archer"],
 ];
+
+/**
+ * The final stage: two RIMEJAWs side by side at the gate, each with this share of the usual health,
+ * and a horde that arrives as the intro ends. While either stands, reinforcements keep coming.
+ */
+export const FINAL = {
+  twins: 2,
+  hp: 0.7,
+  /** Ground offset (meters, along x) of each twin from BOSS_SPAWN. */
+  spread: m(420),
+  horde: ["imp", "imp", "archer", "imp", "brute", "imp", "archer", "imp", "imp", "brute", "archer", "imp"] as EnemyKind[],
+  /** Seconds between horde arrivals. */
+  hordeGap: 0.55,
+  /** Every this many seconds, a few more come if the field has thinned out. */
+  reinforceEvery: 11,
+  reinforce: ["imp", "archer", "imp"] as EnemyKind[],
+  /** No more than this many non-boss enemies at once (horde, reinforcements and roar summons). */
+  cap: 14,
+} as const;
 
 export type ArenaState = "fight" | "between" | "won" | "lost";
 
@@ -55,7 +76,6 @@ const IDLE: Actions = {
   dodge: false,
   toss: false,
   order: false,
-  heal: false,
   pause: false,
   camera: false,
   lock: false,
@@ -101,7 +121,9 @@ export class Arena implements World {
   wave = 0;
   /** Waves before the boss. */
   readonly totalWaves = WAVES.length;
-  boss: Boss | null = null;
+  /** Every RIMEJAW of the final stage (dead ones included, until the next run). */
+  bosses: Boss[] = [];
+  private reinforceT = 0;
   /** Camera looks at the boss instead of at Lofi while > 0 (boss intro). */
   focusT = 0;
   /** Seconds since RIMEJAW started to wake (the ground ring and rumble), or -1. Drives the gate burst. */
@@ -140,6 +162,31 @@ export class Arena implements World {
 
   get now() {
     return this.clock;
+  }
+
+  /**
+   * The RIMEJAW the HUD and the camera follow: the one P1 has locked, else the one still standing
+   * nearest P1. Null before the final stage.
+   */
+  get boss(): Boss | null {
+    const live = this.bosses.filter((b) => !b.dead);
+    if (!live.length) return this.bosses[0] ?? null;
+    const lock = this.players[0]?.lock;
+    if (lock instanceof Boss && live.includes(lock)) return lock;
+    const p = this.players[0];
+    let best = live[0];
+    for (const b of live) if (dist(b, p) < dist(best, p)) best = b;
+    return best;
+  }
+
+  /** RIMEJAWs still standing. */
+  get bossesLeft() {
+    return this.bosses.filter((b) => !b.dead).length;
+  }
+
+  /** Non-boss enemies on the field plus those about to arrive. */
+  private get minions() {
+    return this.enemies.filter((e) => !(e instanceof Boss)).length + this.pending;
   }
 
   /** Player one. */
@@ -197,7 +244,8 @@ export class Arena implements World {
     this.comboT = 0;
     this.elapsed = 0;
     this.pending = 0;
-    this.boss = null;
+    this.bosses = [];
+    this.reinforceT = 0;
     this.focusT = 0;
     this.bossWake = -1;
     this.cine = null;
@@ -264,11 +312,21 @@ export class Arena implements World {
     this.cine = { kind: "boss", t: 0, dur: 0.5 + 2.4, locksInput: true };
     this.after(0.5, () => {
       if (this.state === "lost") return;
-      this.boss = new Boss(this, x, z);
-      this.enemies.push(this.boss);
+      // The twins rise together, one each side of the gate.
+      for (let i = 0; i < FINAL.twins; i++) {
+        const off = (i - (FINAL.twins - 1) / 2) * 2 * FINAL.spread;
+        const b = new Boss(this, clamp(x + off, BOUNDS.minX + m(120), BOUNDS.maxX - m(120)), z);
+        b.hp = b.maxHp = Math.round(b.maxHp * FINAL.hp);
+        this.bosses.push(b);
+        this.enemies.push(b);
+      }
       this.focusT = 2.4;
-      this.banner(BOSS_NAME, BOSS_TITLE, false);
+      this.banner(FINAL.twins > 1 ? `${BOSS_NAME} x${FINAL.twins}` : BOSS_NAME, FINAL.twins > 1 ? "There are two of them. And they brought friends." : BOSS_TITLE, false);
     });
+    // The horde pours in as the intro ends.
+    FINAL.horde.forEach((kind, n) => this.after(3.2 + n * FINAL.hordeGap, () => this.spawnAt(kind)));
+    this.pending = FINAL.horde.length;
+    this.reinforceT = 3.2 + FINAL.horde.length * FINAL.hordeGap + FINAL.reinforceEvery;
     this.after(4.2, () => {
       if (this.state === "fight") this.cub.bark("boss", true);
     });
@@ -276,9 +334,14 @@ export class Arena implements World {
 
   summon(kind: EnemyKind, x: number, z: number) {
     if (this.state === "lost" || this.state === "won") return;
+    // The final stage has a lot going on already: roar summons stop at the cap.
+    if (this.bossStage && this.minions >= FINAL.cap) return;
+    // Counted as on its way, so a burst of summons in one step still respects the cap.
+    this.pending++;
     this.fx.ring(x, z, m(60), COLOR.ember, 600, 6);
     this.fx.puff(x, z, 10);
     this.after(0.45, () => {
+      this.pending = Math.max(0, this.pending - 1);
       if (this.state === "lost" || this.state === "won") return;
       this.enemies.push(new Enemy(this, kind, x, z));
       this.fx.snow(x, z, 14);
@@ -315,9 +378,12 @@ export class Arena implements World {
     this.fx.ring(p.x, p.z, kind === "brute" ? m(120) : m(60), COLOR.ember, 600, 6);
     this.fx.puff(p.x, p.z, 10);
     this.after(0.45, () => {
-      if (this.state === "lost") return;
+      if (this.state === "lost" || this.state === "won") {
+        this.pending = Math.max(0, this.pending - 1);
+        return;
+      }
       this.enemies.push(new Enemy(this, kind, p.x, p.z));
-      this.pending--;
+      this.pending = Math.max(0, this.pending - 1);
       this.fx.snow(p.x, p.z, 14);
     });
   }
@@ -325,7 +391,7 @@ export class Arena implements World {
   private checkWaveDone() {
     if (this.state !== "fight") return;
     if (this.bossStage) {
-      if (!this.boss?.dead) return;
+      if (this.bosses.length === 0 || this.bosses.some((b) => !b.dead)) return;
       // The curse breaks: everything it summoned shatters too.
       for (const e of this.enemies) {
         if (e.targetable) e.onHit(9999, { x: 0, z: -1 }, 0, "slam");
@@ -333,7 +399,7 @@ export class Arena implements World {
       }
       this.state = "won";
       this.focusT = 0;
-      this.after(0.9, () => this.banner(`${BOSS_NAME} FALLS`, "The pass is open. Press A / Enter to go again", true));
+      this.after(0.9, () => this.banner(this.bosses.length > 1 ? `${BOSS_NAME}S FALL` : `${BOSS_NAME} FALLS`, "The pass is open. Press A / Enter to go again", true));
       return;
     }
     if (this.pending > 0 || this.enemies.length > 0) return;
@@ -536,9 +602,13 @@ export class Arena implements World {
     sfx.clear();
   }
 
+  inHeal(x: number, z: number) {
+    return this.heals.some((h) => Math.hypot(x - h.x, z - h.z) <= h.r);
+  }
+
   plantHeal(x: number, z: number) {
     const H = TUNE.heal;
-    this.heals = [{ x, z, r: H.radius, t: 0, shown: new Map(), beat: 0 }];
+    this.heals = [{ x, z, r: H.radius, t: 0, shown: new Map(), beat: 0, sparkle: 0 }];
     this.fx.ring(x, z, H.radius, COLOR.heal, 500, 12);
     this.fx.snow(x, z, 24);
     sfx.clear();
@@ -551,6 +621,14 @@ export class Arena implements World {
     this.heals = this.heals.filter((h) => {
       h.t += dt;
       h.beat -= dt;
+      // Health pluses drift up out of the circle.
+      h.sparkle -= dt;
+      if (h.sparkle <= 0 && h.t < H.time - 0.5) {
+        h.sparkle = 0.16;
+        const a = rand(0, Math.PI * 2);
+        const r = h.r * Math.sqrt(Math.random()) * 0.9;
+        this.fx.say({ x: h.x + Math.cos(a) * r, y: rand(0.1, 0.6), z: h.z + Math.sin(a) * r }, "+", CSS.heal, 380, rand(26, 38));
+      }
       const pulse = h.beat <= 0;
       if (pulse) {
         h.beat = 1;
@@ -562,7 +640,7 @@ export class Arena implements World {
         if (!inside(a)) continue;
         if (a instanceof Player && a.dead) {
           if (this.coop && this.state !== "lost") {
-            a.reviveK += dt / (Arena.REVIVE_TIME * 1.5);
+            a.reviveK += dt / (Arena.REVIVE_TIME * 1.25);
             if (a.reviveK >= 1) this.revivePlayer(a, 0.5);
           }
           continue;
@@ -750,7 +828,6 @@ export class Arena implements World {
         sfx.ui();
       }
       if (ac.lock) this.cycleLock(p);
-      if (ac.heal && this.cub.tryHeal(p)) this.leadIdx = i;
     });
 
     this.players.forEach((p, i) => p.update(dt, acts[i] ?? IDLE));
@@ -771,6 +848,19 @@ export class Arena implements World {
       if (p.lock && !this.lockable(p.lock)) {
         p.lock = null;
         p.lockSeen.clear();
+      }
+    }
+
+    // Final stage: while a RIMEJAW stands, top the field back up now and then.
+    if (this.bossStage && this.state === "fight" && this.bossesLeft > 0) {
+      this.reinforceT -= dt;
+      if (this.reinforceT <= 0) {
+        this.reinforceT = FINAL.reinforceEvery;
+        for (const kind of FINAL.reinforce) {
+          if (this.minions >= FINAL.cap - 4) break;
+          this.pending++;
+          this.spawnAt(kind);
+        }
       }
     }
 

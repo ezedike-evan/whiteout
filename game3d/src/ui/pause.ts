@@ -53,14 +53,14 @@ function controlsList(b: Bindings, two: boolean): Array<readonly [string, string
     ["Dodge roll", padName(p.dodge), k("dodge")],
     ["Yeti Toss", padName(p.toss), k("toss")],
     ["Yeti order", padName(p.order), k("order")],
-    ["Yeti heal", padName(p.heal), k("heal")],
     ["Camera mode", two ? "-" : padName(p.camera), two ? "-" : k("camera")],
     ["Lock-on", padName(p.lock), two ? k("lock") : `${k("lock")} / middle click`],
     ["Pause", "START", two ? "Esc" : `Esc${pKey}`],
     ["Confirm", "A / START", "Enter / Space"],
   ];
 }
-const CONTROLS_ROWS = 12;
+/** Rows in the controls list (the same in 1- and 2-player wording). */
+const CONTROLS_ROWS = controlsList(DEFAULT_BINDINGS, false).length;
 /** Controls list layout: left edge of the three columns, heading height, row height (px). */
 const KEY_COLS = [0, 176, 342];
 const KEY_HEAD = 34;

@@ -21,8 +21,6 @@ export interface Actions {
   dodge: boolean;
   toss: boolean;
   order: boolean;
-  /** Ask the Yeti for a healing circle. */
-  heal: boolean;
   pause: boolean;
   /** Toggle third-person / first-person. */
   camera: boolean;
@@ -32,7 +30,7 @@ export interface Actions {
   any: boolean;
 }
 
-export type ActionName = "light" | "heavy" | "dodge" | "toss" | "order" | "heal" | "pause" | "camera" | "lock" | "confirm";
+export type ActionName = "light" | "heavy" | "dodge" | "toss" | "order" | "pause" | "camera" | "lock" | "confirm";
 
 /**
  * A device one player owns in 2-player mode: one gamepad (by its index), or one half of the keyboard
@@ -453,7 +451,7 @@ export class Input {
     for (const a of [a1, a2]) {
       a.pause ||= shared.pause;
       a.confirm ||= shared.confirm;
-      a.any = a.light || a.heavy || a.dodge || a.toss || a.order || a.heal || a.pause || a.confirm || a.lock || a.stick.x !== 0 || a.stick.y !== 0;
+      a.any = a.light || a.heavy || a.dodge || a.toss || a.order || a.pause || a.confirm || a.lock || a.stick.x !== 0 || a.stick.y !== 0;
     }
     this.clearPresses();
     return [a1, a2];
@@ -494,7 +492,6 @@ export class Input {
       dodge: btn("dodge"),
       toss: btn("toss"),
       order: btn("order"),
-      heal: btn("heal"),
       pause: pp(PAD.START) || i("pause"),
       camera: false,
       lock: btn("lock"),
@@ -538,7 +535,6 @@ export class Input {
       dodge: btn("dodge"),
       toss: btn("toss"),
       order: btn("order"),
-      heal: btn("heal"),
       pause: pp(PAD.START) || kp("Escape", pKey) || inj("pause"),
       camera: btn("camera"),
       lock: btn("lock") || this.mousePressed[1],
@@ -546,7 +542,7 @@ export class Input {
       any: false,
     };
     a.any =
-      a.light || a.heavy || a.dodge || a.toss || a.order || a.heal || a.pause || a.confirm || a.camera || a.lock || this.pressed.size > 0 || this.padPressed.size > 0 || this.mousePressed.some(Boolean);
+      a.light || a.heavy || a.dodge || a.toss || a.order || a.pause || a.confirm || a.camera || a.lock || this.pressed.size > 0 || this.padPressed.size > 0 || this.mousePressed.some(Boolean);
     this.clearPresses();
     return a;
   }

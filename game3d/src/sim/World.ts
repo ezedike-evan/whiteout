@@ -61,8 +61,10 @@ export interface World {
   hurtCub(dmg: number, from: Vec, kb: number): void;
   /** Fire a shard from ground point (x, z) along `dir`. It flies SHARD_LIFT above the ground. */
   fireShard(x: number, z: number, dir: Vec): void;
-  /** The Yeti's healing circle, centered here (see TUNE.heal). */
+  /** The Cub's healing circle, centered here (see TUNE.heal). */
   plantHeal(x: number, z: number): void;
+  /** True if a healing circle covers this ground point. */
+  inHeal(x: number, z: number): boolean;
   /** Bring in a new enemy mid-fight (telegraphed). */
   summon(kind: EnemyKind, x: number, z: number): void;
   /**

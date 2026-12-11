@@ -45,7 +45,7 @@ function base(): HudState {
     player2: { hp: TUNE.player.hp, maxHp: TUNE.player.hp, dead: false, reviveK: 0 },
     lockOn2: null,
     cub: { hp: TUNE.cub.hp, maxHp: TUNE.cub.hp, down: false, order: "attack", tossCd: 0, healCd: 0 },
-    keys: { toss: "E", heal: "R" },
+    keys: { toss: "E" },
     hints: [],
     title: { phase: "pick", slots: [null, null] },
     wave: 0,

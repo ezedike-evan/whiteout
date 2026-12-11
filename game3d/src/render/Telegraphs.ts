@@ -60,14 +60,14 @@ export function drawShadows(arena: Arena, decals: Decals, alpha: number) {
 }
 
 export function drawTelegraphs(arena: Arena, decals: Decals, walls: Walls, time: number, alpha: number) {
-  // The Yeti's healing circle: a soft mint pool with a low glowing wall, fading out at the end.
+  // The Cub's healing circle: a faint mint pool with a low glow at its edge, fading out at the end.
   for (const h of arena.heals) {
     const left = TUNE.heal.time - h.t;
     const fade = Math.min(1, h.t / 0.25, left / 0.8);
     const pulse = 0.85 + 0.15 * Math.sin(time * 5);
-    decals.disc(h.x, h.z, h.r, COLOR.heal, 1, 0.16 * fade * pulse, 0.85 * fade, m(5) * LINE);
-    decals.ring(h.x, h.z, h.r * (0.35 + 0.6 * ((time * 0.6) % 1)), 0.08, COLOR.heal, 0.5 * fade);
-    walls.circle(h.x, h.z, h.r, 0.7, COLOR.heal, 0.35 * fade);
+    decals.disc(h.x, h.z, h.r, COLOR.heal, 1, 0.07 * fade * pulse, 0.42 * fade, m(4) * LINE);
+    decals.ring(h.x, h.z, h.r * (0.25 + 0.7 * ((time * 0.5) % 1)), 0.07, COLOR.heal, 0.22 * fade);
+    walls.circle(h.x, h.z, h.r, 0.5, COLOR.heal, 0.15 * fade);
   }
   const pulse = 0.86 + 0.14 * Math.sin(time * 17);
 

@@ -22,6 +22,8 @@ export const LINES = {
   follow: ["Right behind you.", "Lead the way.", "Following!"],
   toss: ["Up you go!", "YEET!", "Fly, Lofi!"],
   heal: ["Heal up!", "Stand in the glow!", "Patch up here!"],
+  rescue: ["Hang on, I'm coming!", "I've got you!", "Don't move, Lofi!"],
+  lift: ["Up you get!", "Breathe, Lofi!", "Not today!"],
   revive: ["I'm back!", "Ow. Okay. Back in it."],
   lowHp: ["Hang on, Lofi!", "Careful!"],
   down: ["Ugh..."],
@@ -123,15 +125,52 @@ export class Cub extends Actor implements CubView {
     return true;
   }
 
-  /** Plant a healing circle under this Lofi. Returns false if not possible right now. */
-  tryHeal(p: Player): boolean {
-    if (this.down || this.healCd > 0) return false;
+  /** The Lofi the Cub is running to with a healing circle, or null. */
+  healing: Player | null = null;
+
+  /**
+   * Who needs the healing circle: a fallen Lofi not already in one (2 players; this ignores the
+   * cooldown, a rescue always comes), else the lowest Lofi under TUNE.heal.low once it is ready.
+   */
+  private pickPatient(): Player | null {
+    const w = this.world;
+    if (w.allDown) return null;
+    let best: Player | null = null;
+    let bd = Infinity;
+    for (const p of w.players) {
+      if (!p.dead || w.inHeal(p.x, p.z)) continue;
+      const d = dist(this, p);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    if (best || this.healCd > 0) return best;
+    let low: number = TUNE.heal.low;
+    for (const p of w.players) {
+      if (p.dead || w.inHeal(p.x, p.z)) continue;
+      const k = p.hp / p.maxHp;
+      if (k < low) {
+        low = k;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** Still worth running to? (A partner may have revived them, or they healed up meanwhile.) */
+  private stillNeeds(p: Player) {
+    if (this.world.allDown || this.world.inHeal(p.x, p.z)) return false;
+    return p.dead || p.hp / p.maxHp < TUNE.heal.low + 0.15;
+  }
+
+  /** Plant the healing circle under this Lofi now. */
+  plantFor(p: Player) {
     this.healCd = TUNE.heal.cd;
+    this.healing = null;
     this.world.plantHeal(p.x, p.z);
-    // Turn to it, so the call reads as the Yeti's.
     this.faceNow(norm(p.x - this.x, p.z - this.z));
-    this.bark("heal", true);
-    return true;
+    this.bark(p.dead ? "lift" : "heal", true);
   }
 
   hurt(dmg: number, from: Vec, kb: number) {
@@ -242,6 +281,29 @@ export class Cub extends Actor implements CubView {
   }
 
   private updateMove(dt: number) {
+    // Healing comes first: run to whoever needs it and plant the circle under them.
+    if (this.healing && !this.stillNeeds(this.healing)) this.healing = null;
+    if (!this.healing) {
+      const who = this.pickPatient();
+      if (who) {
+        this.healing = who;
+        this.target = null;
+        this.bark(who.dead ? "rescue" : "lowHp", true);
+      }
+    }
+    const pt = this.healing;
+    if (pt) {
+      const d = dist(this, pt);
+      if (d < m(70)) this.plantFor(pt);
+      else {
+        this.steer(pt.x, pt.z, C.speed * 1.3, dt);
+        this.faceToward({ x: pt.x - this.x, z: pt.z - this.z }, dt, TURN);
+        const sp = Math.hypot(this.vx, this.vz) / C.speed;
+        this.bob = Math.abs(Math.sin(this.world.now * 18)) * m(5) * sp;
+        this.sx = this.sy = 1;
+        return;
+      }
+    }
     const p = this.world.lead;
     if (!this.target || !this.target.targetable || this.t > 0.5) {
       this.target = this.pickTarget();

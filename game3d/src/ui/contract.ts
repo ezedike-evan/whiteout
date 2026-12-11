@@ -75,8 +75,8 @@ export interface HudState {
   /** P2's lock-on reticle, or null. */
   lockOn2: ScreenPt | null;
   cub: { hp: number; maxHp: number; down: boolean; order: Order; tossCd: number; healCd: number };
-  /** Labels of the toss / heal buttons for the cooldown badges (from the bindings and devices in use). */
-  keys: { toss: string; heal: string };
+  /** Label of the toss button for its cooldown badge (from the bindings and devices in use). */
+  keys: { toss: string };
   /** Controls hint lines (one per player in 2-player mode), already worded for the devices in use. */
   hints: string[];
   /**
@@ -102,7 +102,11 @@ export interface HudState {
   hurtTick: number;
   /** Goes up by one on each combo hit (counter pop). */
   comboTick: number;
-  boss: null | { revealed: boolean; dead: boolean; hp: number; maxHp: number; broken: boolean; breakMeter: number };
+  /**
+   * The RIMEJAW shown in the boss panel (the locked one, else the nearest still standing). `left` is
+   * how many are still standing in the final stage (two at the start).
+   */
+  boss: null | { revealed: boolean; dead: boolean; hp: number; maxHp: number; broken: boolean; breakMeter: number; left?: number };
   /** Lock-on reticle position, or null when nothing is locked. */
   lockOn: ScreenPt | null;
   threats: ThreatArrow[];

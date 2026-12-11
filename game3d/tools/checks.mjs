@@ -168,8 +168,8 @@ try {
   check(Math.hypot(during.x - before.x, during.z - before.z) < 0.01 && during.st === "free", "Lofi takes no input during the boss intro", JSON.stringify(during));
   check(await b.waitFor("!!game.boss", 30000, 10), "RIMEJAW appears during the intro");
   await steps(10);
-  const camLook = await js("const d = new g.rig.camera.position.constructor(); g.rig.camera.getWorldDirection(d); const B = g.boss; const to = { x: B.x - g.rig.camera.position.x, z: B.z - g.rig.camera.position.z }; const l = Math.hypot(to.x, to.z), dl = Math.hypot(d.x, d.z); return (d.x * to.x + d.z * to.z) / (l * dl);");
-  check(camLook > 0.9, "the intro camera looks at RIMEJAW (and the gate behind it)", String(camLook));
+  const camLook = await js("const d = new g.rig.camera.position.constructor(); g.rig.camera.getWorldDirection(d); const bs = a.bosses, B = { x: bs.reduce((s, b) => s + b.x, 0) / bs.length, z: bs.reduce((s, b) => s + b.z, 0) / bs.length }; const to = { x: B.x - g.rig.camera.position.x, z: B.z - g.rig.camera.position.z }; const l = Math.hypot(to.x, to.z), dl = Math.hypot(d.x, d.z); return (d.x * to.x + d.z * to.z) / (l * dl);");
+  check(camLook > 0.9, "the intro camera looks at the RIMEJAWs (and the gate behind them)", String(camLook));
   await press("confirm");
   await steps(3);
   check(await js("return a.cine === null"), "confirm skips the boss intro");

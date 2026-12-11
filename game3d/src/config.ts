@@ -107,8 +107,11 @@ export const TUNE = {
   // radius, offset, kb: meters (2D px / 64)
   heavy: { dmg: 26, radius: m(128), offset: m(46), kb: m(640), windup: 0.3, recover: 0.36, hitstop: 0.09 },
   // dist, height, slamRadius, kb: meters (2D px / 64)
-  /** Yeti heal: a circle planted under the Lofi who asked. HP per second to anyone standing in it. */
-  heal: { cd: 16, radius: m(150), time: 6, perSec: 6 },
+  /**
+   * The Cub's healing circle. It plants one on its own: under a fallen Lofi (2 players, cooldown or not)
+   * or a Lofi below `low` of their health (when ready). HP per second to anyone standing in it.
+   */
+  heal: { cd: 16, radius: m(230), time: 6, perSec: 6, low: 0.35 },
   toss: { cd: 5, dist: m(480), grab: 0.12, time: 0.5, height: m(150), pathDmg: 12, slamDmg: 34, slamRadius: m(160), kb: m(760), hitstop: 0.12 },
   // speed, radius, reach, leash, guardRadius: meters (2D px / 64)
   cub: { hp: 80, speed: m(320), radius: m(20), dmg: 7, reach: m(50), atkCd: 0.62, revive: 6, leash: m(380), guardRadius: m(170) },
