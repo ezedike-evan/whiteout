@@ -143,7 +143,7 @@ export const TUNE = {
     roar: { time: 1.4, push: m(900) },
     /** Break meter: hit it hard enough and it falls, stunned and open. */
     breakMax: 100,
-    breakGain: { lofi: 3, heavy: 20, cub: 1.5, toss: 14, slam: 32, reflect: 22 },
+    breakGain: { lofi: 3, heavy: 20, cub: 1.5, toss: 14, slam: 32, reflect: 22, arrow: 1 },
     breakDecay: 6,
     stun: 3.4,
     stunDmgMul: 1.5,

@@ -1,0 +1,291 @@
+// The soldiers of the convoy, as archers on the ledges above a cave fight. Pure simulation: no
+// three.js, no clock, no Math.random, so the same fight plays out the same way every time.
+//
+// Each archer waits out a cooldown (default 10 s), then draws, then looses one arrow at the target
+// the targeter picks. The arrow flies on an arc, aimed ahead of a moving target, and hurts the first
+// enemy it reaches near the ground; if it misses it sticks in the snow for a moment. The targeter is
+// a plain function so Jarvis (M8) can take the seat: the default here is "closest to Lofi".
+
+import type { Vec } from "../core/math";
+import { ARCHER_SLOTS, LEDGE, type ArcherSlot } from "../world/layout";
+
+export const BOWMEN = {
+  /** Seconds between one archer's shots. */
+  cooldown: 10,
+  /** Seconds an archer draws before it looses (the target is re-checked at the release). */
+  draw: 0.65,
+  /** Seconds the bow stays swung after a shot. */
+  recover: 0.4,
+  /** Arrow speed along its path (m/s) and gravity (m/s²). */
+  speed: 24,
+  gravity: 9.8,
+  /** Damage of one arrow at one soldier per archer; knockback in the same units as Lofi's hits. */
+  damage: 14,
+  kb: 2.3,
+  /** An arrow can hit anything whose body is below this height (m), within the body radius plus `pad`. */
+  hitHeight: 1.6,
+  pad: 0.3,
+  /** Height of the chest an archer aims at (m). */
+  chest: 0.7,
+  /** Seconds a missed arrow stays stuck in the ground. */
+  linger: 1.6,
+  /** Farthest target an archer will take (m). */
+  range: 60,
+  /** Most arrows in the air or stuck at once. */
+  maxArrows: 96,
+} as const;
+
+/** What an arrow can hurt. The arena's enemies fit this. */
+export interface BowTarget {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  r: number;
+  hp: number;
+  targetable: boolean;
+}
+
+export interface BowWorld<T extends BowTarget> {
+  targets(): readonly T[];
+  /** Where Lofi is (the default targeter protects Lofi), or null. */
+  focus(): Vec | null;
+  /** An arrow reached `t`. `dir` is the arrow's flat direction. */
+  hit(t: T, dmg: number, dir: Vec, kb: number): void;
+}
+
+export type BowState = "ready" | "draw" | "recover";
+
+export interface Bowman<T extends BowTarget = BowTarget> {
+  readonly id: number;
+  readonly slot: ArcherSlot;
+  state: BowState;
+  /** Seconds until the next shot may begin (counts down in every state, so shots come exactly one cooldown apart). */
+  cd: number;
+  /** Seconds in the current state. */
+  t: number;
+  target: T | null;
+  /** Ground direction it faces: toward the target while drawing, else out over the arena. */
+  heading: number;
+  shots: number;
+}
+
+export interface Arrow {
+  id: number;
+  from: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Position at the previous step, for render interpolation. */
+  px: number;
+  py: number;
+  pz: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  dmg: number;
+  state: "fly" | "stuck";
+  /** Seconds since it left the bow (fly) or since it stuck. */
+  t: number;
+}
+
+/** Picks who `b` shoots at. Return null for no shot. */
+export type Targeter<T extends BowTarget> = (b: Bowman<T>, targets: readonly T[], focus: Vec | null) => T | null;
+
+/** Default: of those in range, the one closest to Lofi (the archers cover Lofi); ties go to the earlier in the list. */
+export function closestToFocus<T extends BowTarget>(b: Bowman<T>, targets: readonly T[], focus: Vec | null): T | null {
+  const fx = focus?.x ?? b.slot.x;
+  const fz = focus?.z ?? b.slot.z;
+  let best: T | null = null;
+  let bd = Infinity;
+  for (const t of targets) {
+    if (!t.targetable || t.hp <= 0) continue;
+    if (Math.hypot(t.x - b.slot.x, t.z - b.slot.z) > BOWMEN.range) continue;
+    const d = Math.hypot(t.x - fx, t.z - fz);
+    if (d < bd) {
+      bd = d;
+      best = t;
+    }
+  }
+  return best;
+}
+
+/**
+ * Launch velocity for an arrow from (sx, sy, sz) that meets a target walking at (vx, vz) from (tx, tz),
+ * chest high. Flight time comes from the arrow's speed; the target is led by that time (a few passes settle it).
+ */
+export function aim(sx: number, sy: number, sz: number, t: BowTarget): { vx: number; vy: number; vz: number; time: number } {
+  let time = Math.hypot(t.x - sx, t.z - sz) / BOWMEN.speed;
+  for (let i = 0; i < 4; i++) {
+    const px = t.x + t.vx * time;
+    const pz = t.z + t.vz * time;
+    time = Math.max(0.12, Math.hypot(px - sx, BOWMEN.chest - sy, pz - sz) / BOWMEN.speed);
+  }
+  const px = t.x + t.vx * time;
+  const pz = t.z + t.vz * time;
+  return {
+    vx: (px - sx) / time,
+    vz: (pz - sz) / time,
+    vy: (BOWMEN.chest - sy + 0.5 * BOWMEN.gravity * time * time) / time,
+    time,
+  };
+}
+
+/** Distance from point (px, pz) to the segment (ax, az)-(bx, bz), on the ground. */
+function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const l2 = dx * dx + dz * dz;
+  const k = l2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+  return Math.hypot(px - (ax + dx * k), pz - (az + dz * k));
+}
+
+export class Bowmen<T extends BowTarget = BowTarget> {
+  readonly men: Bowman<T>[] = [];
+  arrows: Arrow[] = [];
+  /** Seconds between one archer's shots. Tunable (`?cooldown=`). */
+  cooldown: number = BOWMEN.cooldown;
+  /** Damage of one arrow. With more soldiers than places, each archer stands for a squad and hits harder. */
+  damage: number = BOWMEN.damage;
+  /** Soldiers this group stands for. */
+  soldiers = 0;
+  /** Arrows loosed so far, and arrows that hurt something. */
+  shots = 0;
+  hits = 0;
+  /** Seconds the group has been running (the sim's own clock). */
+  clock = 0;
+  choose: Targeter<T> = closestToFocus;
+  private nextArrow = 1;
+
+  constructor(private world: BowWorld<T>) {}
+
+  /** Most archers that fit on the ledges. */
+  static get places() {
+    return ARCHER_SLOTS.length;
+  }
+
+  /**
+   * Put `soldiers` soldiers on the ledges. Up to `places` stand on their own; beyond that every archer
+   * stands for a squad and its arrows hit that much harder.
+   */
+  set(soldiers: number, cooldown: number = this.cooldown) {
+    this.men.length = 0;
+    this.arrows = [];
+    this.shots = this.hits = 0;
+    this.clock = 0;
+    this.nextArrow = 1;
+    this.cooldown = cooldown;
+    this.soldiers = Math.max(0, Math.floor(soldiers));
+    const n = Math.min(this.soldiers, ARCHER_SLOTS.length);
+    const per = n > 0 ? this.soldiers / n : 1;
+    this.damage = BOWMEN.damage * per;
+    for (let i = 0; i < n; i++) {
+      const slot = ARCHER_SLOTS[i];
+      // Spread the first shots over one cooldown, so the volleys never come all at once.
+      this.men.push({ id: i, slot, state: "ready", cd: (i / n) * cooldown, t: 0, target: null, heading: slot.heading, shots: 0 });
+    }
+  }
+
+  get count() {
+    return this.men.length;
+  }
+
+  /** One step of `dt` seconds. */
+  step(dt: number) {
+    this.clock += dt;
+    const targets = this.world.targets();
+    const focus = this.world.focus();
+    for (const b of this.men) {
+      b.t += dt;
+      b.cd = Math.max(0, b.cd - dt);
+      if (b.state === "ready") {
+        if (b.cd > 0) continue;
+        const t = this.choose(b, targets, focus);
+        if (!t) continue;
+        b.state = "draw";
+        b.t = 0;
+        b.target = t;
+      }
+      if (b.state === "draw") {
+        const t = b.target;
+        if (t && t.targetable && t.hp > 0) b.heading = Math.atan2(t.z - b.slot.z, t.x - b.slot.x);
+        if (b.t >= BOWMEN.draw) {
+          // Release: the target may have died while the bow was drawn.
+          let aimAt = b.target && b.target.targetable && b.target.hp > 0 ? b.target : null;
+          if (!aimAt) aimAt = this.choose(b, targets, focus);
+          if (aimAt) this.loose(b, aimAt);
+          else {
+            b.state = "ready";
+            b.t = 0;
+            b.target = null;
+          }
+        }
+      } else if (b.state === "recover" && b.t >= BOWMEN.recover) {
+        b.state = "ready";
+        b.t = 0;
+        b.target = null;
+        b.heading = b.slot.heading;
+      }
+    }
+    this.stepArrows(dt, targets);
+  }
+
+  private loose(b: Bowman<T>, t: T) {
+    const sx = b.slot.x;
+    const sy = b.slot.y + LEDGE.eye;
+    const sz = b.slot.z;
+    const a = aim(sx, sy, sz, t);
+    b.heading = Math.atan2(t.z + t.vz * a.time - sz, t.x + t.vx * a.time - sx);
+    if (this.arrows.length >= BOWMEN.maxArrows) this.arrows.shift();
+    this.arrows.push({ id: this.nextArrow++, from: b.id, x: sx, y: sy, z: sz, px: sx, py: sy, pz: sz, vx: a.vx, vy: a.vy, vz: a.vz, dmg: this.damage, state: "fly", t: 0 });
+    b.state = "recover";
+    b.t = 0;
+    // The next draw starts early enough that the next release is one full cooldown after this one.
+    b.cd = Math.max(BOWMEN.recover, this.cooldown - BOWMEN.draw);
+    b.shots++;
+    this.shots++;
+  }
+
+  private stepArrows(dt: number, targets: readonly T[]) {
+    const keep: Arrow[] = [];
+    for (const a of this.arrows) {
+      a.px = a.x;
+      a.py = a.y;
+      a.pz = a.z;
+      a.t += dt;
+      if (a.state === "stuck") {
+        if (a.t < BOWMEN.linger) keep.push(a);
+        continue;
+      }
+      a.vy -= BOWMEN.gravity * dt;
+      a.x += a.vx * dt;
+      a.y += a.vy * dt;
+      a.z += a.vz * dt;
+      let hit: T | null = null;
+      if (a.y <= BOWMEN.hitHeight && a.vy < 0) {
+        let bd = Infinity;
+        for (const t of targets) {
+          if (!t.targetable || t.hp <= 0) continue;
+          const d = segDist(t.x, t.z, a.px, a.pz, a.x, a.z);
+          if (d <= t.r + BOWMEN.pad && d < bd) {
+            bd = d;
+            hit = t;
+          }
+        }
+      }
+      if (hit) {
+        const l = Math.hypot(a.vx, a.vz) || 1;
+        this.hits++;
+        this.world.hit(hit, a.dmg, { x: a.vx / l, z: a.vz / l }, BOWMEN.kb);
+        continue;
+      }
+      if (a.y <= 0) {
+        a.y = 0;
+        a.state = "stuck";
+        a.t = 0;
+      }
+      keep.push(a);
+    }
+    this.arrows = keep;
+  }
+}

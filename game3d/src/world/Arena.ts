@@ -8,6 +8,7 @@ import { angleDiff, clamp, dist, norm, rand, type Vec } from "../core/math";
 import { sfx } from "../core/Sfx";
 import type { Actor } from "../sim/Actor";
 import { BOSS_NAME, BOSS_TITLE, Boss } from "../sim/Boss";
+import { Bowmen } from "../sim/Bowmen";
 import { Cub } from "../sim/Cub";
 import { Enemy, type EnemyKind } from "../sim/Enemy";
 import { Player } from "../sim/Player";
@@ -165,6 +166,20 @@ export class Arena implements World {
   hasBoss = true;
   /** A cave fight: enemies are tougher and hit harder by these factors, and the run ends by going back to the map. */
   cave: { tier: number; name: string; hpMul: number; dmgMul: number; loot: number } | null = null;
+  /**
+   * The convoy's soldiers on the ledges, shooting down (see sim/Bowmen). Empty unless a run brings
+   * soldiers: setArchers() fills it, and reset() puts them back for a fresh run.
+   */
+  readonly bowmen = new Bowmen<Enemy>({
+    targets: () => this.enemies,
+    focus: () => {
+      const p = this.players.find((q) => !q.dead);
+      return p ? { x: p.x, z: p.z } : null;
+    },
+    hit: (e, dmg, dir, kb) => this.hitEnemy(e, Math.max(1, Math.round(dmg)), dir, kb, "arrow"),
+  });
+  private archerSoldiers = 0;
+  private archerCooldown: number = this.bowmen.cooldown;
   /** Every RIMEJAW of the final stage (dead ones included, until the next run). */
   bosses: Boss[] = [];
   private reinforceT = 0;
@@ -273,6 +288,13 @@ export class Arena implements World {
     return this.players.find((q) => !q.dead) ?? p;
   }
 
+  /** Bring `soldiers` soldiers to shoot from the ledges, one arrow per archer every `cooldown` seconds. */
+  setArchers(soldiers: number, cooldown: number = this.archerCooldown) {
+    this.archerSoldiers = soldiers;
+    this.archerCooldown = cooldown;
+    this.bowmen.set(soldiers, cooldown);
+  }
+
   /** Fresh run: Lofi and the Cub at their start points, nothing scheduled. */
   reset() {
     this.enemies = [];
@@ -298,6 +320,7 @@ export class Arena implements World {
     this.wantsRestart = false;
     this.act = null;
     this.leadIdx = 0;
+    this.bowmen.set(this.archerSoldiers, this.archerCooldown);
     this.fx.reset();
     // Two players start side by side, a little apart, with the Yeti behind them.
     const gap = this.coop ? m(70) : 0;
@@ -629,7 +652,7 @@ export class Arena implements World {
     this.fx.number({ x: e.x, y: e.y + e.r * 2.6, z: e.z }, dmg, big, source === "slam" || source === "toss" ? CSS.gold : CSS.snow);
     this.fx.ice(e.x, e.z, big ? 8 : 4, e.y + e.r);
     sfx.hit(big);
-    if (source !== "cub") {
+    if (source !== "cub" && source !== "arrow") {
       this.combo++;
       this.comboT = 2.2;
       this.bestCombo = Math.max(this.bestCombo, this.combo);
@@ -903,6 +926,7 @@ export class Arena implements World {
     for (const e of this.enemies) e.update(dt);
     this.updateShards(dt);
     this.updateIcicles(dt);
+    this.bowmen.step(dt);
     this.separate();
 
     // Remove the dead.

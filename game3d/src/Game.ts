@@ -14,6 +14,7 @@ import { loadSettings, saveSettings } from "./core/settings";
 import { music, type Mood } from "./core/Music";
 import { sfx } from "./core/Sfx";
 import { Decals, Walls } from "./render/Decals";
+import { BowmenRender } from "./render/BowmenRender";
 import { Entities } from "./render/Entities";
 import { FxRender } from "./render/FxRender";
 import { createStage, type Stage } from "./render/stage";
@@ -21,6 +22,7 @@ import { drawShadows, drawTelegraphs } from "./render/Telegraphs";
 import type { CreateUI, HudState, ScreenPt, Settings, UI } from "./ui/contract";
 import { Boss } from "./sim/Boss";
 import { caveSpec, TIER_COLOR, type CaveSpec } from "./sim/CaveSpec";
+import { loadCampaign } from "./map/Campaign";
 import { Arena } from "./world/Arena";
 import type { CreateLevel, Level } from "./world/levelTypes";
 
@@ -64,6 +66,7 @@ export class Game {
   readonly decals = new Decals();
   readonly walls = new Walls();
   readonly fxRender = new FxRender();
+  readonly bowRender = new BowmenRender();
   readonly ui: UI;
   readonly threats = new Threats();
   settings: Settings = loadSettings();
@@ -139,6 +142,9 @@ export class Game {
       this.arena.cave = { tier: c.tier, name: c.name, hpMul: c.hpMul, dmgMul: c.dmgMul, loot: c.loot };
       this.tintForCave(c.tier);
     }
+    // Soldiers on the ledges: ?archers=N, else (in a cave) the convoy's soldiers, else none. ?cooldown=S sets the seconds between shots.
+    const soldiers = q.has("archers") ? Number(q.get("archers")) || 0 : this.cave ? (loadCampaign()?.soldiers ?? 0) : 0;
+    if (soldiers > 0) this.arena.setArchers(soldiers, Number(q.get("cooldown")) || undefined);
     this.arena.fx.sink = this.fxRender;
     // The title shows both Lofis when 2 players was the last choice.
     if (this.players === 2) this.arena.setCoop(true);
@@ -150,7 +156,7 @@ export class Game {
     this.entities = new Entities(camera);
     this.bootMs.models = Math.round(performance.now() - t);
     // The camera is in the scene so things parented to it (the first-person arms) are drawn.
-    scene.add(this.level.root, this.entities.group, this.decals.mesh, this.walls.group, this.fxRender.group, camera);
+    scene.add(this.level.root, this.entities.group, this.decals.mesh, this.walls.group, this.fxRender.group, this.bowRender.group, camera);
 
     this.ui = createUI(uiRoot, {
       settings: () => this.settings,
@@ -550,6 +556,7 @@ export class Game {
     this.walls.end();
     this.fxRender.drawShards(arena.shards, alpha);
     this.fxRender.drawIcicles(arena.icicles);
+    this.bowRender.update(arena.bowmen, alpha, this.animTime);
 
     // RIMEJAW waking up bursts the ice in the gate.
     const gate = arena.bossWake < 0 ? 0 : clamp(arena.bossWake / 0.65, 0, 1);

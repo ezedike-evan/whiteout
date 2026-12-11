@@ -121,7 +121,17 @@ directly): the camera glides in from the mouth, then the waves come. The tier se
 each tier above adds a wave and tougher, harder-hitting enemies (up to x1.8 health and x1.35 damage), the light turns to the tier's
 colour, tier 5 ends with the two bosses, and the better caves pay more loot (40, 80, 140, 220, 400). Win and you go back to the map
 with the convoy where you left it, the cave sinks, a new one rises and the loot is counted. Lose or retreat (Esc, exit) and the cave
-stands. This reuses the existing arena fight; the archers that fight beside Lofi come next.
+stands. This reuses the existing arena fight.
+
+**The archers.** The soldiers the convoy brought stand on rock ledges in the cliff walls above the fight and shoot down at the
+enemies closest to Lofi. Each archer looses one visible arrow every 10 seconds (`?cooldown=5` changes it), aimed ahead of a
+moving enemy; an arrow that misses sticks in the snow for a moment. The convoy's soldiers are carried into the cave
+automatically; `?archers=10` brings ten to any cave you open directly. The ledges hold 33 archers. With more soldiers than
+that, each archer stands for a squad and its arrows hit harder (100 soldiers: about three times as hard). Who each archer aims
+at is one swappable function: the Jarvis agent takes that seat next. Checks: `node tools/archercheck.mjs` (26).
+
+![Archers on the ledges](docs/media/map/16-archers-ledges.png)
+![A volley coming down](docs/media/map/17-archers-volley.png)
 
 ![Tier 1 cave](docs/media/map/11-cave-tier1.png)
 ![Tier 5 cave](docs/media/map/15-cave-tier5.png)

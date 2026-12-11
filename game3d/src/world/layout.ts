@@ -62,3 +62,73 @@ export const CAM_BOUNDS = {
 
 /** The frozen gate in the north cliff, on the arena's center line. RIMEJAW's ice. */
 export const GATE = { x: ARENA.w / 2, z: BOUNDS.minZ - RIM.band - 0.6, width: 9, height: 8 } as const;
+
+// ---------------------------------------------------------------- ledges for the archers
+//
+// In a cave fight the convoy's soldiers shoot from rock ledges jutting out of the cliff walls, a
+// few meters above the fight. They stand outside BOUNDS (nothing on the floor can reach them) and
+// keep to the sides and the north flanks: the south wall is behind the camera and the gate is the
+// boss's. The ledges avoid the ice-fall (west, z 10.4) and the crystals (east, z 18.4).
+
+/** Ledge geometry (meters). `top` is the standing height; `out` is the distance of the platform's middle from BOUNDS. */
+export const LEDGE = { top: 4.9, out: 3.45, depth: 1.9, half: 1.3, standOut: 3.0, perLedge: 3, spacing: 0.85, eye: 1.0 } as const;
+
+export interface Ledge {
+  /** Platform middle on the ground plane. */
+  x: number;
+  z: number;
+  /** Ground direction an archer here faces (toward the arena): (cos, sin) in (x, z). */
+  heading: number;
+  /** Unit direction along the wall. */
+  tx: number;
+  tz: number;
+}
+
+function ledge(side: "w" | "e" | "n", at: number): Ledge {
+  if (side === "w") return { x: BOUNDS.minX - LEDGE.out, z: at, heading: 0, tx: 0, tz: 1 };
+  if (side === "e") return { x: BOUNDS.maxX + LEDGE.out, z: at, heading: Math.PI, tx: 0, tz: 1 };
+  return { x: at, z: BOUNDS.minZ - LEDGE.out, heading: Math.PI / 2, tx: 1, tz: 0 };
+}
+
+export const LEDGES: readonly Ledge[] = [
+  ledge("w", 4.8),
+  ledge("e", 5.2),
+  ledge("n", 5),
+  ledge("n", 40),
+  ledge("w", 17.5),
+  ledge("e", 9.2),
+  ledge("w", 22),
+  ledge("e", 25),
+  ledge("n", 37.2),
+  ledge("e", 12.4),
+  ledge("w", 25),
+];
+
+export interface ArcherSlot {
+  /** Where the archer's feet are. */
+  x: number;
+  y: number;
+  z: number;
+  /** Ground direction it faces. */
+  heading: number;
+  ledge: number;
+}
+
+/**
+ * Every standing place, ordered so that the first archers spread over different ledges: the first
+ * LEDGES.length slots are one per ledge (middle), then the left spot of each, then the right.
+ */
+export const ARCHER_SLOTS: readonly ArcherSlot[] = (() => {
+  const out: ArcherSlot[] = [];
+  const offs = [0, -LEDGE.spacing, LEDGE.spacing];
+  for (let k = 0; k < LEDGE.perLedge; k++) {
+    LEDGES.forEach((l, i) => {
+      // Stand at LEDGE.standOut from BOUNDS: that is (standOut - out) from the platform middle, toward the arena.
+      const inward = LEDGE.out - LEDGE.standOut;
+      const nx = Math.cos(l.heading);
+      const nz = Math.sin(l.heading);
+      out.push({ x: l.x + nx * inward + l.tx * offs[k], y: LEDGE.top, z: l.z + nz * inward + l.tz * offs[k], heading: l.heading, ledge: i });
+    });
+  }
+  return out;
+})();

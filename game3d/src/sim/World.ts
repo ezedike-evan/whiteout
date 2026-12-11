@@ -10,7 +10,7 @@ import type { EnemyKind } from "./views";
 
 export type Obstacle = Circle;
 
-export type HitSource = "lofi" | "heavy" | "cub" | "toss" | "slam" | "reflect";
+export type HitSource = "lofi" | "heavy" | "cub" | "toss" | "slam" | "reflect" | "arrow";
 
 export interface Strike {
   x: number;
