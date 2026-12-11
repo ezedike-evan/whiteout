@@ -1,0 +1,8 @@
+# Static site: build the 3D game and serve game3d/dist.
+[build]
+  base = "game3d"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"

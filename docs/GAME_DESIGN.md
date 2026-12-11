@@ -3,6 +3,9 @@
 Entry for **CLAY Hackathon III** (Lofi the Yeti × Sui). Deadline: **2026-12-31**.
 Working title: **WHITEOUT**.
 
+> **Update 2026-12-11:** the build plan moved on. See [FULL_SCOPE.md](FULL_SCOPE.md) for the current scope
+> (overworld patrol, outposts, troops, Jarvis tactics, Sui plan). Where the two disagree, FULL_SCOPE.md wins.
+
 ## Pitch
 A curse froze the mountain. You are **Lofi**: the hero. At your side is your **Yeti**: an AI partner that is
 half the hero. Think Tony Stark and JARVIS: you fight, it sees, plans, talks, saves you, and grows with you.
