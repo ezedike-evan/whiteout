@@ -115,6 +115,12 @@ The game comes first, then the AI, then Sui, then Commanders and TradePort. All 
 
 ## 5. Sui "tunnels": research summary
 
+> **Updated 2026-12-11 after a three-agent deep dive. The full findings, with sources, are in [SUI_RESEARCH.md](SUI_RESEARCH.md).**
+> Short version: tunnels are a custom Move state-channel design (open once, signed off-chain updates, one co-signed close, a
+> dispute path), not a Sui built-in. There is no official SDK, but an unofficial public mirror of the framework exists and a
+> related package is on mainnet. Plan: read the mirror, deploy our own tunnel contract on **testnet**, and ask Mysten and Dopamint
+> for access. Everything below this note is the earlier summary; where it disagrees, SUI_RESEARCH.md wins.
+
 **What it is.** Sui "tunnels" are programmable off-chain channels, described as similar to Lightning Network channels. Two
 parties open a tunnel with **one on-chain transaction**, exchange many actions off-chain, then close it with **one on-chain
 transaction**. "Every closed tunnel is mutually cosigned and independently verifiable onchain." They are more than payments:
