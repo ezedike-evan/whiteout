@@ -127,8 +127,17 @@ stands. This reuses the existing arena fight.
 enemies closest to Lofi. Each archer looses one visible arrow every 10 seconds (`?cooldown=5` changes it), aimed ahead of a
 moving enemy; an arrow that misses sticks in the snow for a moment. The convoy's soldiers are carried into the cave
 automatically; `?archers=10` brings ten to any cave you open directly. The ledges hold 33 archers. With more soldiers than
-that, each archer stands for a squad and its arrows hit harder (100 soldiers: about three times as hard). Who each archer aims
-at is one swappable function: the Jarvis agent takes that seat next. Checks: `node tools/archercheck.mjs` (26).
+that, each archer stands for a squad and its arrows hit harder (100 soldiers: about three times as hard). Checks: `node tools/archercheck.mjs`.
+
+**Jarvis picks the targets.** Each archer asks Jarvis (`src/sim/Jarvis.ts`, a pure scoring function) who to shoot. It scores every
+enemy: can this arrow finish it (KILL), how hurt is it (WEAK), how hard does it hit, brutes before imps (THREAT), and is it
+close to Lofi (CLOSE). It never shoots an enemy that arrows already in the air will kill, so a volley spreads over the field. In
+a test fight of ten enemies and twenty archers it clears the field in 11.5 s with 48 arrows, where "shoot whatever is closest
+to Lofi" takes 15.5 s and 74 arrows. Press `F3` (or open with `?jarvis`) to see each archer's line to its target, coloured by
+the reason, and a list of enemies with the damage already on its way. `?targeting=nearest` swaps in the plain chooser to compare.
+The language-model agent will take this same seat later, with these scores as its fallback.
+
+![Jarvis choosing targets](docs/media/map/18-jarvis-overlay.png)
 
 ![Archers on the ledges](docs/media/map/16-archers-ledges.png)
 ![A volley coming down](docs/media/map/17-archers-volley.png)

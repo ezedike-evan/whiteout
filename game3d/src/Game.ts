@@ -15,6 +15,9 @@ import { music, type Mood } from "./core/Music";
 import { sfx } from "./core/Sfx";
 import { Decals, Walls } from "./render/Decals";
 import { BowmenRender } from "./render/BowmenRender";
+import { JarvisOverlay } from "./render/JarvisOverlay";
+import { closestToFocus } from "./sim/Bowmen";
+import { jarvis, rank, scoreTarget } from "./sim/Jarvis";
 import { Entities } from "./render/Entities";
 import { FxRender } from "./render/FxRender";
 import { createStage, type Stage } from "./render/stage";
@@ -67,6 +70,10 @@ export class Game {
   readonly walls = new Walls();
   readonly fxRender = new FxRender();
   readonly bowRender = new BowmenRender();
+  /** Debug overlay of Jarvis's choices (F3, or ?jarvis). Built once the stage exists. */
+  jarvisView!: JarvisOverlay;
+  /** Jarvis's scoring functions, for the checks in tools/archercheck.mjs. */
+  readonly jarvisApi = { jarvis, rank, scoreTarget };
   readonly ui: UI;
   readonly threats = new Threats();
   settings: Settings = loadSettings();
@@ -144,6 +151,8 @@ export class Game {
     }
     // Soldiers on the ledges: ?archers=N, else (in a cave) the convoy's soldiers, else none. ?cooldown=S sets the seconds between shots.
     const soldiers = q.has("archers") ? Number(q.get("archers")) || 0 : this.cave ? (loadCampaign()?.soldiers ?? 0) : 0;
+    // ?targeting=nearest: the archers use the plain "closest to Lofi" chooser instead of Jarvis (to compare).
+    if (q.get("targeting") === "nearest") this.arena.bowmen.choose = closestToFocus;
     if (soldiers > 0) this.arena.setArchers(soldiers, Number(q.get("cooldown")) || undefined);
     this.arena.fx.sink = this.fxRender;
     // The title shows both Lofis when 2 players was the last choice.
@@ -157,6 +166,15 @@ export class Game {
     this.bootMs.models = Math.round(performance.now() - t);
     // The camera is in the scene so things parented to it (the first-person arms) are drawn.
     scene.add(this.level.root, this.entities.group, this.decals.mesh, this.walls.group, this.fxRender.group, this.bowRender.group, camera);
+    this.jarvisView = new JarvisOverlay(uiRoot);
+    scene.add(this.jarvisView.group);
+    if (q.has("jarvis")) this.jarvisView.toggle(true);
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "F3") {
+        e.preventDefault();
+        this.jarvisView.toggle();
+      }
+    });
 
     this.ui = createUI(uiRoot, {
       settings: () => this.settings,
@@ -557,6 +575,7 @@ export class Game {
     this.fxRender.drawShards(arena.shards, alpha);
     this.fxRender.drawIcicles(arena.icicles);
     this.bowRender.update(arena.bowmen, alpha, this.animTime);
+    this.jarvisView.update(arena.bowmen, this.fxTime);
 
     // RIMEJAW waking up bursts the ice in the gate.
     const gate = arena.bossWake < 0 ? 0 : clamp(arena.bossWake / 0.65, 0, 1);

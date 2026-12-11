@@ -65,6 +65,12 @@ export interface Bowman<T extends BowTarget = BowTarget> {
   /** Seconds in the current state. */
   t: number;
   target: T | null;
+  /** Why it picked that target, and the score the chooser gave it. */
+  reason: string;
+  score: number;
+  /** The last enemy it loosed at, and why (kept after the shot so the debug overlay can show it). */
+  last: T | null;
+  lastReason: string;
   /** Ground direction it faces: toward the target while drawing, else out over the arena. */
   heading: number;
   shots: number;
@@ -84,16 +90,25 @@ export interface Arrow {
   vy: number;
   vz: number;
   dmg: number;
+  /** Who it was loosed at (damage on its way to them counts toward not overkilling). */
+  target: BowTarget | null;
   state: "fly" | "stuck";
   /** Seconds since it left the bow (fly) or since it stuck. */
   t: number;
 }
 
-/** Picks who `b` shoots at. Return null for no shot. */
-export type Targeter<T extends BowTarget> = (b: Bowman<T>, targets: readonly T[], focus: Vec | null) => T | null;
+/** Who an archer shoots at, and why (the reason and score are for the debug overlay). */
+export interface Choice<T extends BowTarget> {
+  target: T;
+  reason: string;
+  score: number;
+}
 
-/** Default: of those in range, the one closest to Lofi (the archers cover Lofi); ties go to the earlier in the list. */
-export function closestToFocus<T extends BowTarget>(b: Bowman<T>, targets: readonly T[], focus: Vec | null): T | null {
+/** Picks who `b` shoots at. Return null for no shot. `bm` lets it ask what damage is already on its way (see Bowmen.pending). */
+export type Targeter<T extends BowTarget> = (b: Bowman<T>, targets: readonly T[], focus: Vec | null, bm: Bowmen<T>) => Choice<T> | null;
+
+/** The plain chooser: of those in range, the one closest to Lofi; ties go to the earlier in the list. */
+export function closestToFocus<T extends BowTarget>(b: Bowman<T>, targets: readonly T[], focus: Vec | null): Choice<T> | null {
   const fx = focus?.x ?? b.slot.x;
   const fz = focus?.z ?? b.slot.z;
   let best: T | null = null;
@@ -107,7 +122,7 @@ export function closestToFocus<T extends BowTarget>(b: Bowman<T>, targets: reado
       best = t;
     }
   }
-  return best;
+  return best ? { target: best, reason: "closest", score: -bd } : null;
 }
 
 /**
@@ -157,7 +172,7 @@ export class Bowmen<T extends BowTarget = BowTarget> {
   choose: Targeter<T> = closestToFocus;
   private nextArrow = 1;
 
-  constructor(private world: BowWorld<T>) {}
+  constructor(readonly world: BowWorld<T>) {}
 
   /** Most archers that fit on the ledges. */
   static get places() {
@@ -182,7 +197,7 @@ export class Bowmen<T extends BowTarget = BowTarget> {
     for (let i = 0; i < n; i++) {
       const slot = ARCHER_SLOTS[i];
       // Spread the first shots over one cooldown, so the volleys never come all at once.
-      this.men.push({ id: i, slot, state: "ready", cd: (i / n) * cooldown, t: 0, target: null, heading: slot.heading, shots: 0 });
+      this.men.push({ id: i, slot, state: "ready", cd: (i / n) * cooldown, t: 0, target: null, reason: "", score: 0, last: null, lastReason: "", heading: slot.heading, shots: 0 });
     }
   }
 
@@ -200,11 +215,13 @@ export class Bowmen<T extends BowTarget = BowTarget> {
       b.cd = Math.max(0, b.cd - dt);
       if (b.state === "ready") {
         if (b.cd > 0) continue;
-        const t = this.choose(b, targets, focus);
-        if (!t) continue;
+        const c = this.choose(b, targets, focus, this);
+        if (!c) continue;
         b.state = "draw";
         b.t = 0;
-        b.target = t;
+        b.target = c.target;
+        b.reason = c.reason;
+        b.score = c.score;
       }
       if (b.state === "draw") {
         const t = b.target;
@@ -212,7 +229,14 @@ export class Bowmen<T extends BowTarget = BowTarget> {
         if (b.t >= BOWMEN.draw) {
           // Release: the target may have died while the bow was drawn.
           let aimAt = b.target && b.target.targetable && b.target.hp > 0 ? b.target : null;
-          if (!aimAt) aimAt = this.choose(b, targets, focus);
+          if (!aimAt) {
+            const c = this.choose(b, targets, focus, this);
+            if (c) {
+              aimAt = c.target;
+              b.reason = c.reason;
+              b.score = c.score;
+            }
+          }
           if (aimAt) this.loose(b, aimAt);
           else {
             b.state = "ready";
@@ -230,6 +254,14 @@ export class Bowmen<T extends BowTarget = BowTarget> {
     this.stepArrows(dt, targets);
   }
 
+  /** Damage already on its way to `t`: arrows in the air at it, and archers drawing a bow at it. */
+  pending(t: BowTarget): number {
+    let d = 0;
+    for (const a of this.arrows) if (a.state === "fly" && a.target === t) d += a.dmg;
+    for (const m of this.men) if (m.state === "draw" && m.target === t) d += this.damage;
+    return d;
+  }
+
   private loose(b: Bowman<T>, t: T) {
     const sx = b.slot.x;
     const sy = b.slot.y + LEDGE.eye;
@@ -237,7 +269,9 @@ export class Bowmen<T extends BowTarget = BowTarget> {
     const a = aim(sx, sy, sz, t);
     b.heading = Math.atan2(t.z + t.vz * a.time - sz, t.x + t.vx * a.time - sx);
     if (this.arrows.length >= BOWMEN.maxArrows) this.arrows.shift();
-    this.arrows.push({ id: this.nextArrow++, from: b.id, x: sx, y: sy, z: sz, px: sx, py: sy, pz: sz, vx: a.vx, vy: a.vy, vz: a.vz, dmg: this.damage, state: "fly", t: 0 });
+    this.arrows.push({ id: this.nextArrow++, from: b.id, x: sx, y: sy, z: sz, px: sx, py: sy, pz: sz, vx: a.vx, vy: a.vy, vz: a.vz, dmg: this.damage, target: t, state: "fly", t: 0 });
+    b.last = t;
+    b.lastReason = b.reason;
     b.state = "recover";
     b.t = 0;
     // The next draw starts early enough that the next release is one full cooldown after this one.

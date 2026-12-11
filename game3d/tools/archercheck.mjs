@@ -64,7 +64,7 @@ const pure = await b.evalJs(`(() => {
     const hits = [];
     const world = { targets: () => [near, far], focus: () => ({ x: 22.5, z: 14 }), hit: (t) => hits.push(t === far ? "far" : "near") };
     const bm = new B(world);
-    bm.choose = (m, ts) => ts[1];
+    bm.choose = (m, ts) => ({ target: ts[1], reason: 'x', score: 0 });
     bm.set(6, 4);
     for (let i = 0; i < 12 * 60; i++) bm.step(1 / 60);
     return hits;
@@ -166,6 +166,92 @@ await b.waitFor(`game.arena.state === "won" || game.arena.elapsed > 150`, 150000
 const alone = await b.evalJs(`({ state: game.arena.state, kills: game.arena.kills, hits: game.arena.bowmen.hits, seconds: Math.round(game.arena.elapsed), combo: game.arena.bestCombo })`);
 check(alone.state === "won" && alone.kills === 4 && alone.hits >= 4, "Lofi standing still, the archers alone clear a tier 1 cave", `won in ${alone.seconds} s, ${alone.hits} hits, ${alone.kills} kills`);
 check(alone.combo === 0, "arrows do not build Lofi's combo", `best combo ${alone.combo}`);
+
+// ---------------------------------------------------------------- 4. Jarvis picks the targets (M8)
+await b.goto(`${URL}/?cave=1&noauto&archers=10`);
+await b.waitFor("window.game?.ready", 120000);
+const J = await b.evalJs(`(() => {
+  const { scoreTarget, rank, jarvis } = game.jarvisApi;
+  const B = game.arena.bowmen.constructor;
+  const en = (kind, x, z, hp, maxHp) => ({ kind, x, z, vx: 0, vz: 0, r: 0.35, hp, maxHp, targetable: true });
+  const from = { x: 3, z: 10 };
+  const focus = { x: 22, z: 14 };
+  const best = (ts, pend = () => 0) => { const r = rank(ts, from, focus, pend, 14); return r.length ? { i: ts.indexOf(r[0].target), reason: r[0].reason, n: r.length } : null; };
+  // 1. Low health: two imps side by side, one nearly dead.
+  const full = en("imp", 20, 12, 30, 30), weak = en("imp", 20, 16, 8, 30);
+  const low = best([full, weak]);
+  // 2. Top damage dealer: a brute and an imp, both unhurt (the imp is as close to Lofi).
+  const imp = en("imp", 22, 10, 30, 30), brute = en("brute", 22, 18, 150, 150);
+  const top = best([imp, brute]);
+  // 3. A shot that finishes an imp beats the brute's higher threat.
+  const dying = en("imp", 22, 10, 9, 30);
+  const mixed = best([brute, dying]);
+  // 4. No overkill: the weak imp already has an arrow coming that kills it.
+  const covered = best([weak, full], (t) => (t === weak ? 14 : 0));
+  const alone = best([weak], (t) => 14);
+  // 5. Out of range, dead and not-yet-spawned enemies are ignored.
+  const faraway = en("imp", 400, 14, 5, 30), dead = en("imp", 20, 12, 0, 30), unborn = { ...en("imp", 20, 12, 30, 30), targetable: false };
+  const ignored = best([faraway, dead, unborn]);
+  // 6. Ties go to the earlier enemy, every time.
+  const t1 = en("imp", 20, 12, 30, 30), t2 = en("imp", 20, 12, 30, 30);
+  const tie = [best([t1, t2]).i, best([t2, t1]).i];
+  // 7. Two archers ready at once do not both take the doomed enemy: the second sees the first's arrow coming.
+  const sim = (choose) => {
+    const ts = [en("imp", 20, 12, 10, 30), en("imp", 20, 15, 30, 30)];
+    const bm = new B({ targets: () => ts, focus: () => focus, hit: () => {} });
+    bm.choose = choose;
+    bm.set(2, 10);
+    for (const m of bm.men) m.cd = 0;
+    bm.step(1 / 60);
+    return bm.men.map((m) => ts.indexOf(m.target));
+  };
+  const two = sim(jarvis);
+  // 8. Whole fights: ten imps, twenty archers, Lofi in the middle. Jarvis against "closest to Lofi".
+  const fight = (choose, seed) => {
+    const ts = [];
+    for (let i = 0; i < 10; i++) ts.push({ kind: i % 5 === 0 ? "brute" : "imp", x: 12 + (i * 7) % 20, z: 6 + (i * 5) % 16, vx: 0, vz: 0, r: 0.4, hp: i % 5 === 0 ? 150 : 30, maxHp: i % 5 === 0 ? 150 : 30, targetable: true });
+    let wasted = 0, clearedAt = null, clock = 0;
+    const world = { targets: () => ts.filter((t) => t.targetable), focus: () => focus, hit: (t, dmg) => { t.hp -= dmg; if (t.hp <= 0) { t.targetable = false; wasted += -t.hp; } } };
+    const bm = new B(world);
+    bm.choose = choose;
+    bm.set(20, 4);
+    for (let i = 0; i < 60 * 90 && clearedAt === null; i++) { bm.step(1 / 60); clock += 1 / 60; if (ts.every((t) => !t.targetable)) clearedAt = clock; }
+    return { clearedAt, wasted, shots: bm.shots, hits: bm.hits };
+  };
+  const nearest = game.arena.bowmen.constructor === B ? (() => { const bm = new B({ targets: () => [], focus: () => null, hit: () => {} }); return bm.choose; })() : null;
+  const fj = fight(jarvis), fn = fight(nearest);
+  const rj = rank([full, weak, imp, brute], from, focus, () => 0, 14).map((r) => r.target.kind + r.target.hp);
+  const rj2 = rank([full, weak, imp, brute], from, focus, () => 0, 14).map((r) => r.target.kind + r.target.hp);
+  return { low, top, mixed, covered, alone, ignored, tie, two, fj, fn, stable: JSON.stringify(rj) === JSON.stringify(rj2), isJarvis: game.arena.bowmen.choose === jarvis };
+})()`);
+check(J.low.i === 1 && J.low.reason === "KILL", "Jarvis shoots the enemy that is nearly dead first, and calls it a KILL", `target ${J.low.i}, ${J.low.reason}`);
+check(J.top.i === 1 && J.top.reason === "THREAT", "of two unhurt enemies it shoots the one that hits hardest (the brute)", `target ${J.top.i}, ${J.top.reason}`);
+check(J.mixed.i === 1 && J.mixed.reason === "KILL", "a shot that finishes an enemy beats the brute's higher threat", `target ${J.mixed.i}, ${J.mixed.reason}`);
+check(J.covered.i === 1 && J.covered.n === 1, "no overkill: an enemy that arrows already in the air will kill is left alone", `target ${J.covered.i}, ${J.covered.n} left to consider`);
+check(J.alone === null, "and if everything is already covered, it holds its arrow");
+check(J.ignored === null, "enemies out of range, dead or still spawning are never chosen");
+check(J.tie[0] === 0 && J.tie[1] === 0, "ties go to the earlier enemy in the list, whichever way round", J.tie.join(","));
+check(J.stable, "the same fight is ranked the same way every time");
+check(J.two[0] !== J.two[1] && J.two[0] >= 0 && J.two[1] >= 0, "two archers ready at once split up: the second sees the first one's arrow coming", J.two.join(" and "));
+check(J.fj.clearedAt !== null && J.fn.clearedAt !== null && J.fj.clearedAt <= J.fn.clearedAt, "a whole fight: Jarvis clears the field at least as fast as plain nearest-to-Lofi", `${J.fj.clearedAt?.toFixed(1)} s vs ${J.fn.clearedAt?.toFixed(1)} s`);
+check(J.fj.shots <= J.fn.shots && J.fj.wasted <= J.fn.wasted, "with fewer arrows and no more wasted damage", `${J.fj.shots} vs ${J.fn.shots} arrows, ${J.fj.wasted} vs ${J.fn.wasted} wasted`);
+check(J.isJarvis, "the archers in the game are Jarvis's by default");
+
+// The overlay: F3 draws a line from each archer to its target and lists the enemies.
+await b.goto(`${URL}/?cave=1&noauto&archers=20&cooldown=3&jarvis`);
+await b.waitFor("window.game?.ready && game.arena.ticks > 200", 120000);
+await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; const e = game.arena.spawnNow("brute", 14, 12); e.hp = e.maxHp = 1e9; return true; })()`);
+await b.waitFor("game.arena.bowmen.shots > 6", 60000);
+await wait(400);
+const ov = await b.evalJs(`({ on: game.jarvisView.on, lines: game.jarvisView.lines.geometry.drawRange.count / 2, text: document.body.innerText.match(/JARVIS[^\\n]*/)?.[0] ?? "", why: game.arena.bowmen.men.map((m) => m.lastReason).filter(Boolean) })`);
+check(ov.on && ov.lines > 0 && /JARVIS · 20 archers/.test(ov.text), "the overlay shows who each archer is aiming at, and a list of enemies", `${ov.lines} lines, "${ov.text}"`);
+check(ov.why.length > 0 && ov.why.every((r) => ["KILL", "WEAK", "THREAT", "CLOSE"].includes(r)), "every choice has a reason", [...new Set(ov.why)].join(","));
+await b.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", { code: "F3", bubbles: true })); 0`);
+await wait(200);
+check((await b.evalJs(`game.jarvisView.on`)) === false, "F3 turns it off");
+await b.goto(`${URL}/?cave=1&noauto&archers=5&targeting=nearest`);
+await b.waitFor("window.game?.ready", 120000);
+check(await b.evalJs(`game.arena.bowmen.choose !== game.jarvisApi.jarvis`), "?targeting=nearest swaps in the plain chooser, to compare");
 
 const errs = [...new Set(b.errors)];
 check(errs.length === 0, "no console errors", errs.join(" | "));

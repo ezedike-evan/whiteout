@@ -9,6 +9,7 @@ import { sfx } from "../core/Sfx";
 import type { Actor } from "../sim/Actor";
 import { BOSS_NAME, BOSS_TITLE, Boss } from "../sim/Boss";
 import { Bowmen } from "../sim/Bowmen";
+import { jarvis } from "../sim/Jarvis";
 import { Cub } from "../sim/Cub";
 import { Enemy, type EnemyKind } from "../sim/Enemy";
 import { Player } from "../sim/Player";
@@ -216,6 +217,8 @@ export class Arena implements World {
     readonly controls: Rumbler,
     private view: ViewLink,
   ) {
+    // Jarvis picks the archers' targets (?targeting=nearest swaps in the plain chooser, see Game).
+    this.bowmen.choose = jarvis;
     this.reset();
   }
 
