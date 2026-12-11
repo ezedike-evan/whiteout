@@ -2,6 +2,7 @@
 // between the simulation (world/Arena), the cameras (cam/Rig), the models and effects (render/*),
 // the level art and the HTML overlay.
 
+import * as THREE from "three";
 import { STEP } from "./config";
 import { CamRig } from "./cam/Rig";
 import { projectToScreen, Threats } from "./cam/threats";
@@ -19,6 +20,7 @@ import { createStage, type Stage } from "./render/stage";
 import { drawShadows, drawTelegraphs } from "./render/Telegraphs";
 import type { CreateUI, HudState, ScreenPt, Settings, UI } from "./ui/contract";
 import { Boss } from "./sim/Boss";
+import { caveSpec, TIER_COLOR, type CaveSpec } from "./sim/CaveSpec";
 import { Arena } from "./world/Arena";
 import type { CreateLevel, Level } from "./world/levelTypes";
 
@@ -55,6 +57,8 @@ export class Game {
   readonly input: Input;
   readonly rig = new CamRig();
   readonly arena: Arena;
+  /** ?cave=1..5: this run is the inside of a cave from the map (tougher with the tier), and it ends by going back there. */
+  readonly cave: CaveSpec | null = q.has("cave") ? caveSpec(Number(q.get("cave")) || 1) : null;
   readonly level: Level;
   readonly entities: Entities;
   readonly decals = new Decals();
@@ -93,7 +97,11 @@ export class Game {
      * exact step (and the hook is cleared). This is how screenshots catch a precise frame.
      */
     freezeWhen: null as null | (() => boolean),
+    /** Leaving a cave saves the result but does not navigate (tests read it). */
+    stay: false,
   };
+  /** Set when the cave fight is over and the page is going back to the map. */
+  leaving = false;
 
   private last = performance.now();
   private titleAt = performance.now();
@@ -124,6 +132,13 @@ export class Game {
     this.input = new Input(canvas);
     this.input.bindings = this.bindings;
     this.arena = new Arena(this.input, this.rig);
+    if (this.cave) {
+      const c = this.cave;
+      this.arena.waves = c.waves;
+      this.arena.hasBoss = c.boss;
+      this.arena.cave = { tier: c.tier, name: c.name, hpMul: c.hpMul, dmgMul: c.dmgMul, loot: c.loot };
+      this.tintForCave(c.tier);
+    }
     this.arena.fx.sink = this.fxRender;
     // The title shows both Lofis when 2 players was the last choice.
     if (this.players === 2) this.arena.setCoop(true);
@@ -155,7 +170,7 @@ export class Game {
       capture: (kind, done) => this.input.capture(kind, done),
       cancelCapture: () => this.input.cancelCapture(),
       players: () => this.arena.players.length,
-      onExit: () => this.exitToTitle(),
+      onExit: () => (this.cave ? this.leaveCave() : this.exitToTitle()),
     });
     this.fxRender.labels = this.ui.labels;
     music.setVolume(this.settings.music);
@@ -209,6 +224,8 @@ export class Game {
     this.titleAt = performance.now();
     this.ready = true;
     requestAnimationFrame(this.frame);
+    // A cave fight has no title screen: it starts at once.
+    if (this.cave) this.start(1);
   }
 
   // ------------------------------------------------------------ state (window.game, for tests)
@@ -331,6 +348,39 @@ export class Game {
     sfx.ui();
   }
 
+  /** The light inside a cave takes on the color of its tier, so a deadly one looks different from an easy one. */
+  private tintForCave(tier: number) {
+    const c = new THREE.Color(TIER_COLOR[tier - 1]);
+    const { ambient, key, scene } = this.stage;
+    ambient.color.lerp(c, 0.4);
+    key.color.lerp(c, 0.5);
+    if (scene.fog) (scene.fog as THREE.Fog).color.lerp(c, 0.5);
+    if (scene.background instanceof THREE.Color) scene.background.lerp(c, 0.5);
+  }
+
+  /** How the cave fight stands: won, lost, or still going (a retreat). */
+  caveResult(): { tier: number; result: "won" | "lost" | "retreat"; kills: number; seconds: number; loot: number } | null {
+    const c = this.cave;
+    if (!c) return null;
+    const st = this.arena.state;
+    const result = st === "won" ? "won" : st === "lost" ? "lost" : "retreat";
+    return { tier: c.tier, result, kills: this.arena.kills, seconds: Math.round(this.arena.elapsed), loot: result === "won" ? c.loot : 0 };
+  }
+
+  /** Back to the map, with the result saved for it to pick up. */
+  leaveCave() {
+    const r = this.caveResult();
+    if (!r) return;
+    try {
+      sessionStorage.setItem("whiteout.caveResult", JSON.stringify(r));
+    } catch {
+      /* storage blocked: the map just sees a retreat */
+    }
+    const back = q.get("return") ?? "?map&resume";
+    this.leaving = true;
+    if (!this.debug.stay) location.assign(back);
+  }
+
   /** Win / lose screen confirmed: straight into a new run, as the 2D game does. */
   restart() {
     this.arena.reset();
@@ -385,7 +435,9 @@ export class Game {
     if (this.debug.god) for (const p of this.arena.players) p.iframes = 9999;
     this.arena.tick(acts);
     if (this.arena.wantsRestart) {
-      this.restart();
+      if (this.cave) {
+        if (!this.leaving) this.leaveCave();
+      } else this.restart();
       return false;
     }
     return true;

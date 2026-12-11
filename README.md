@@ -81,6 +81,7 @@ ringed by high peaks, with a flat plateau in the middle for the mansion. You dri
 | Zoom, look around | Mouse wheel; click, then move the mouse | |
 | More / fewer soldiers (10 per truck, Shift for 1) | = / - | |
 | Lock the nearest cave and let the autopilot drive there / leave it | O / X | tap a cave on the minimap or on the zoomed-out map |
+| Go into the cave once the convoy has arrived | Enter | tap the prompt |
 | Clear the nearest cave (debug) | K | |
 | Put the truck back on the plateau | R | |
 | Free-fly camera instead (`?fly` starts in it) | V | |
@@ -114,6 +115,17 @@ freed); `X` leaves a cave you have arrived at. This is the seat the Jarvis agent
 "go to that cave".
 
 ![The autopilot driving a convoy toward a cave](docs/media/map/10-autopilot-route.png)
+
+**Inside the cave.** When the convoy arrives a prompt says `ENTER`. Going in loads the fight (`?cave=1` to `?cave=5` opens one
+directly): the camera glides in from the mouth, then the waves come. The tier sets everything: tier 1 is one wave of four imps,
+each tier above adds a wave and tougher, harder-hitting enemies (up to x1.8 health and x1.35 damage), the light turns to the tier's
+colour, tier 5 ends with the two bosses, and the better caves pay more loot (40, 80, 140, 220, 400). Win and you go back to the map
+with the convoy where you left it, the cave sinks, a new one rises and the loot is counted. Lose or retreat (Esc, exit) and the cave
+stands. This reuses the existing arena fight; the archers that fight beside Lofi come next.
+
+![Tier 1 cave](docs/media/map/11-cave-tier1.png)
+![Tier 5 cave](docs/media/map/15-cave-tier5.png)
+
 ![A tier 4 cave](docs/media/map/07-cave.png)
 ![Beacons across the snow](docs/media/map/08-beacons.png)
 ![Ridges and a frozen lake](docs/media/map/03-ridges.png)

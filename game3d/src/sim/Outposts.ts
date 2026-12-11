@@ -5,7 +5,6 @@
 // Pure and deterministic: all randomness comes from one seeded stream, time comes in through step(dt), nothing here
 // touches three.js. The same seed and the same calls always give the same outposts.
 
-import { stream } from "../map/noise";
 
 export const OUTPOST = {
   /** How many are on the map at once. */
@@ -54,9 +53,17 @@ export interface OutpostWorld {
   solidsNear(x: number, z: number, r: number, out: number[]): void;
 }
 
+export interface OutpostsSnapshot {
+  list: Outpost[];
+  nextId: number;
+  pending: number[];
+  rng: number;
+}
+
 export class Outposts {
   readonly list: Outpost[] = [];
-  private rnd: () => number;
+  /** State of the random stream (the same generator the level art uses), kept as a plain number so it can be saved. */
+  private rng = 0;
   private nextId = 1;
   /** Goes up on every change (spawn, claim, release, clear, a state turning over), so drawings know when to refresh. */
   version = 0;
@@ -69,7 +76,7 @@ export class Outposts {
     seed = 1,
     target: number = OUTPOST.count,
   ) {
-    this.rnd = stream(seed ^ 0x6f757470);
+    this.rng = (seed ^ 0x6f757470) >>> 0;
     // The map starts populated: everything is already standing.
     for (let i = 0; i < target; i++) {
       const o = this.spawn();
@@ -78,6 +85,29 @@ export class Outposts {
         o.t = 999;
       }
     }
+  }
+
+  private rnd(): number {
+    this.rng = (this.rng + 0x6d2b79f5) >>> 0;
+    let t = this.rng;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  /** Everything needed to carry on later (the map page is left for a cave fight and comes back). */
+  snapshot(): OutpostsSnapshot {
+    return { list: this.list.map((o) => ({ ...o })), nextId: this.nextId, pending: [...this.pending], rng: this.rng };
+  }
+
+  /** Put a saved state back. */
+  restore(s: OutpostsSnapshot) {
+    this.list.length = 0;
+    for (const o of s.list) this.list.push({ ...o });
+    this.nextId = s.nextId;
+    this.pending = [...s.pending];
+    this.rng = s.rng;
+    this.version++;
   }
 
   /** The tier is drawn from weights that favour easy outposts near the base and hard ones far out. */

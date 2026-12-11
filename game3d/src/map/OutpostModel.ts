@@ -6,10 +6,11 @@
 
 import * as THREE from "three";
 import { G, staticMesh, type StaticPart } from "../render/toon";
+import { TIER_COLOR } from "../sim/CaveSpec";
 import { OUTPOST, type Outpost } from "../sim/Outposts";
 
 /** Tier 1 (easy) to 5 (deadly): green, yellow, orange, red, violet. */
-export const TIER_COLOR: readonly number[] = [0x6fe39a, 0xf5d95c, 0xf5983f, 0xec4f58, 0xb866f0];
+export { TIER_COLOR };
 export const tierColor = (tier: number) => TIER_COLOR[Math.min(TIER_COLOR.length, Math.max(1, tier)) - 1];
 export const tierCss = (tier: number) => `#${tierColor(tier).toString(16).padStart(6, "0")}`;
 

@@ -17,6 +17,7 @@ import type { RouteWorld } from "../sim/Route";
 import { Truck, TRUCK, type TruckEnv, type TruckInput } from "../sim/Truck";
 import { createSky } from "../world/level-sky";
 import { createWeather } from "../world/level-weather";
+import { clearCampaign, loadCampaign, saveCampaign, takeCaveResult } from "./Campaign";
 import { createOutpostView, tierColor, tierCss, type OutpostView } from "./OutpostModel";
 import { MAP, Terrain, type Biome } from "./Terrain";
 import { WHEEL, WHEEL_POS, createTruckView, type TruckView } from "./TruckModel";
@@ -68,6 +69,15 @@ export class MapView {
   readonly pilot = new Autopilot();
   /** The cave the convoy has locked on to (claimed for this patrol), if any. */
   private lockedId: number | null = null;
+  /** Resources gathered from cleared caves, and how many were cleared. */
+  loot = 0;
+  cleared = 0;
+  /** Tests set this to look at where a cave would send the page instead of going there. */
+  noNavigate = false;
+  lastCaveUrl = "";
+  private prompt!: HTMLElement;
+  private toast!: HTMLElement;
+  private toastUntil = 0;
   private route: { mesh: THREE.Mesh; starts: number[]; version: number } | null = null;
   private acc = 0;
   /** 0 chase, 1 cab, 2 overview. */
@@ -143,11 +153,126 @@ export class MapView {
     if (q.has("walk")) this.mode = "walk";
     this.shotMode = q.has("clean");
     if (this.shotMode) this.setOverlay(false);
+    this.buildHud(ui);
+    this.resume(q);
 
     // Compile every shader before the first frame so there is no hitch.
     this.stage.renderer.compile(scene, this.camera);
     this.ready = true;
     requestAnimationFrame(this.frame);
+  }
+
+  // ------------------------------------------------------------------ going into a cave and coming back
+
+  /** The HUD that belongs to the game itself (not the debug overlay): the cave prompt, a message line and the loot count. */
+  private buildHud(ui: HTMLElement) {
+    const css = document.createElement("style");
+    css.textContent = `
+      .mh { position:absolute; inset:0; pointer-events:none; font:400 26px/1.1 'Lilita One',system-ui,sans-serif; color:#f4f8ff; letter-spacing:.03em; }
+      .mh .prompt { position:absolute; left:50%; bottom:92px; transform:translateX(-50%); padding:12px 22px; border-radius:14px; background:rgba(13,17,36,.82); border:3px solid var(--tier,#ffd166); pointer-events:auto; cursor:pointer; display:none; text-align:center; text-shadow:0 2px 0 #14182b; }
+      .mh .prompt small { display:block; margin-top:4px; font:600 14px/1.2 system-ui,sans-serif; color:#bfd3f3; letter-spacing:0; }
+      .mh .toast { position:absolute; left:50%; top:70px; transform:translateX(-50%); padding:10px 20px; border-radius:12px; background:rgba(13,17,36,.85); border:3px solid #ffd166; display:none; text-shadow:0 2px 0 #14182b; }
+      .mh .loot { position:absolute; right:16px; top:14px; padding:6px 14px; border-radius:12px; background:rgba(13,17,36,.7); font-size:20px; color:#ffd166; text-shadow:0 2px 0 #14182b; }
+    `;
+    document.head.append(css);
+    const root = document.createElement("div");
+    root.className = "mh";
+    this.prompt = document.createElement("div");
+    this.prompt.className = "prompt";
+    this.prompt.addEventListener("click", () => this.enterCave());
+    this.toast = document.createElement("div");
+    this.toast.className = "toast";
+    this.lootPill = document.createElement("div");
+    this.lootPill.className = "loot";
+    root.append(this.prompt, this.toast, this.lootPill);
+    ui.append(root);
+    this.updateHud(true);
+  }
+
+  private lootPill!: HTMLElement;
+  private hudKey = "";
+
+  private say(text: string, seconds = 4) {
+    this.toast.textContent = text;
+    this.toast.style.display = "block";
+    this.toastUntil = this.time + seconds;
+  }
+
+  private updateHud(force = false) {
+    if (this.time > this.toastUntil) this.toast.style.display = "none";
+    const locked = this.lockedId !== null ? this.outposts.get(this.lockedId) : undefined;
+    const ready = this.pilot.state === "arrived" && !!locked;
+    const key = `${ready}:${locked?.tier}:${this.loot}:${this.cleared}`;
+    if (key === this.hudKey && !force) return;
+    this.hudKey = key;
+    this.prompt.style.display = ready ? "block" : "none";
+    if (ready && locked) {
+      this.prompt.style.setProperty("--tier", tierCss(locked.tier));
+      this.prompt.innerHTML = `ENTER · go into the tier ${locked.tier} cave<small>X to leave it for now</small>`;
+    }
+    this.lootPill.textContent = `LOOT ${this.loot} · CAVES CLEARED ${this.cleared}`;
+  }
+
+  private persist() {
+    const t = this.truck.s;
+    saveCampaign({
+      seed: this.terrain.seed,
+      soldiers: this.convoy.soldiers,
+      truck: { x: t.x, z: t.z, yaw: t.yaw },
+      outposts: this.outposts.snapshot(),
+      caveId: this.lockedId,
+      loot: this.loot,
+      cleared: this.cleared,
+    });
+  }
+
+  /**
+   * At the cave and ready: save where everything is and go into the fight. The cave page sends the player back here with
+   * the result. Returns the address it goes to (tests read it with `noNavigate`).
+   */
+  enterCave(): string | null {
+    if (this.pilot.state !== "arrived" || this.lockedId === null) return null;
+    const o = this.outposts.get(this.lockedId);
+    if (!o) return null;
+    this.persist();
+    const back = new URLSearchParams(location.search);
+    back.delete("cave");
+    back.set("resume", "");
+    const url = `?cave=${o.tier}&return=${encodeURIComponent("?" + back.toString())}`;
+    this.lastCaveUrl = url;
+    if (!this.noNavigate) location.assign(url);
+    return url;
+  }
+
+  /** Back from a cave (`?map&resume`): the convoy is where it was, and the result of the fight is applied. */
+  private resume(q: URLSearchParams) {
+    if (!q.has("resume")) {
+      clearCampaign();
+      return;
+    }
+    const c = loadCampaign();
+    if (!c || c.seed !== this.terrain.seed) return;
+    this.outposts.restore(c.outposts);
+    this.convoy.reset(c.truck.x, c.truck.z, c.truck.yaw, c.soldiers);
+    this.syncRigs();
+    this.snapCam = true;
+    this.loot = c.loot;
+    this.cleared = c.cleared;
+    const r = takeCaveResult();
+    if (c.caveId !== null) {
+      if (r?.result === "won") {
+        this.outposts.clear(c.caveId);
+        this.loot += r.loot;
+        this.cleared++;
+        this.say(`CAVE CLEARED · +${r.loot} LOOT`, 6);
+      } else {
+        this.outposts.release(c.caveId);
+        this.say(r?.result === "lost" ? "LOFI FELL · THE CAVE STANDS" : "BACK FROM THE CAVE · IT STANDS", 5);
+      }
+    }
+    this.lockedId = null;
+    this.persist();
+    this.updateHud(true);
   }
 
   // ------------------------------------------------------------------ outposts
@@ -398,6 +523,7 @@ export class MapView {
       else if (e.code === "KeyV") this.toggleControl();
       else if (e.code === "KeyO") this.lockCave();
       else if (e.code === "KeyX") this.cancelLock();
+      else if (e.code === "Enter") this.enterCave();
       else if (e.code === "KeyK") this.clearNearest();
       else if (e.code === "KeyC" && this.control === "drive") this.camMode = (this.camMode + 1) % 3;
       else if (e.code === "KeyR" && this.control === "drive") {
@@ -480,6 +606,7 @@ export class MapView {
     this.poseTruck(dt);
     this.syncOutposts();
     this.syncRoute();
+    this.updateHud();
     if (this.control === "drive") this.driveCamera(dt);
     else {
       this.move(dt);

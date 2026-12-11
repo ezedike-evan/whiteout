@@ -127,7 +127,7 @@ export interface ViewLink {
 
 /** Scripted camera moment. While one with `locksInput` runs, Lofi does not take input. */
 export interface Cine {
-  kind: "boss" | "clear";
+  kind: "boss" | "clear" | "enter";
   /** Seconds since it began. */
   t: number;
   dur: number;
@@ -156,8 +156,15 @@ export class Arena implements World {
 
   state: ArenaState = "between";
   wave = 0;
-  /** Waves before the boss. */
-  readonly totalWaves = WAVES.length;
+  /** Waves before the boss (the base game's, or a cave's: see CaveSpec). */
+  waves: EnemyKind[][] = WAVES;
+  get totalWaves() {
+    return this.waves.length;
+  }
+  /** Whether a boss waits after the last wave. A cave of tier 1-4 has none: clearing the waves wins. */
+  hasBoss = true;
+  /** A cave fight: enemies are tougher and hit harder by these factors, and the run ends by going back to the map. */
+  cave: { tier: number; name: string; hpMul: number; dmgMul: number; loot: number } | null = null;
   /** Every RIMEJAW of the final stage (dead ones included, until the next run). */
   bosses: Boss[] = [];
   private reinforceT = 0;
@@ -307,12 +314,17 @@ export class Arena implements World {
     const q = new URLSearchParams(location.search);
     this.quiet = q.has("quiet");
     if (this.quiet) return;
-    const first = q.has("boss") ? WAVES.length : clamp(Number(q.get("wave") ?? 1) - 1 || 0, 0, WAVES.length);
-    this.after(0.7, () => this.startWave(first));
+    const first = q.has("boss") ? this.waves.length : clamp(Number(q.get("wave") ?? 1) - 1 || 0, 0, this.waves.length);
+    // A cave opens with a camera move in from outside; the first wave comes after it.
+    if (this.cave) {
+      this.banner(this.cave.name.toUpperCase(), `TIER ${this.cave.tier} CAVE`, false);
+      this.cine = { kind: "enter", t: 0, dur: 2.6, locksInput: true };
+    }
+    this.after(this.cave ? 2.4 : 0.7, () => this.startWave(first));
   }
 
   get bossStage() {
-    return this.wave >= WAVES.length;
+    return this.hasBoss && this.wave >= this.waves.length;
   }
 
   after(seconds: number, fn: () => void) {
@@ -329,18 +341,18 @@ export class Arena implements World {
 
   /** Public so tests can jump around the run. */
   startWave(i: number) {
-    if (i >= WAVES.length) return this.startBoss();
+    if (i >= this.waves.length) return this.startBoss();
     this.wave = i;
     this.state = "fight";
     const sub = i === ICEFALL.wave ? "ICEFALL: watch the shadows" : i === 2 ? "The Brute wakes up" : "";
     this.banner(`WAVE ${i + 1}`, sub, false);
     sfx.wave();
-    WAVES[i].forEach((kind, n) => this.after(0.25 + n * 0.26, () => this.spawnAt(kind)));
-    this.pending = WAVES[i].length;
+    this.waves[i].forEach((kind, n) => this.after(0.25 + n * 0.26, () => this.spawnAt(kind)));
+    this.pending = this.waves[i].length;
   }
 
   private startBoss() {
-    this.wave = WAVES.length;
+    this.wave = this.waves.length;
     this.state = "fight";
     this.pending = 0;
     const { x, z } = BOSS_SPAWN;
@@ -356,7 +368,7 @@ export class Arena implements World {
       for (let i = 0; i < FINAL.twins; i++) {
         const off = (i - (FINAL.twins - 1) / 2) * 2 * FINAL.spread;
         const b = new Boss(this, clamp(x + off, BOUNDS.minX + m(120), BOUNDS.maxX - m(120)), z);
-        b.hp = b.maxHp = Math.round(b.maxHp * FINAL.hp);
+        b.hp = b.maxHp = Math.round(b.maxHp * FINAL.hp * (this.cave?.hpMul ?? 1));
         this.bosses.push(b);
         this.enemies.push(b);
       }
@@ -383,7 +395,7 @@ export class Arena implements World {
     this.after(0.45, () => {
       this.pending = Math.max(0, this.pending - 1);
       if (this.state === "lost" || this.state === "won") return;
-      this.enemies.push(new Enemy(this, kind, x, z));
+      this.enemies.push(this.toughen(new Enemy(this, kind, x, z)));
       this.fx.snow(x, z, 14);
     });
   }
@@ -396,6 +408,12 @@ export class Arena implements World {
     e.sx = e.sy = 1;
     this.enemies.push(e);
     if (this.state === "between") this.state = "fight";
+    return e;
+  }
+
+  /** A cave's enemies are tougher the higher its tier. */
+  private toughen<T extends Enemy>(e: T): T {
+    if (this.cave && this.cave.hpMul !== 1) e.hp = e.maxHp = Math.round(e.maxHp * this.cave.hpMul);
     return e;
   }
 
@@ -422,7 +440,7 @@ export class Arena implements World {
         this.pending = Math.max(0, this.pending - 1);
         return;
       }
-      this.enemies.push(new Enemy(this, kind, p.x, p.z));
+      this.enemies.push(this.toughen(new Enemy(this, kind, p.x, p.z)));
       this.pending = Math.max(0, this.pending - 1);
       this.fx.snow(p.x, p.z, 14);
     });
@@ -439,7 +457,7 @@ export class Arena implements World {
       }
       this.state = "won";
       this.focusT = 0;
-      this.after(0.9, () => this.banner(this.bosses.length > 1 ? `${BOSS_NAME}S FALL` : `${BOSS_NAME} FALLS`, "The pass is open. Press A / Enter to go again", true));
+      this.after(0.9, () => this.banner(this.bosses.length > 1 ? `${BOSS_NAME}S FALL` : `${BOSS_NAME} FALLS`, this.cave ? "Press A / Enter to go back to the map" : "The pass is open. Press A / Enter to go again", true));
       return;
     }
     if (this.pending > 0 || this.enemies.length > 0) return;
@@ -449,10 +467,16 @@ export class Arena implements World {
     if (this.quiet) return;
     // The state guards fix a bug the 2D game has: Lofi can still be killed between waves by a
     // shard already in the air, and the timer would then flip the lost run back to "fight".
-    if (this.wave + 1 < WAVES.length) {
+    if (this.wave + 1 < this.waves.length) {
       this.after(1.3, () => {
         if (this.state === "between") this.startWave(this.wave + 1);
       });
+    } else if (!this.hasBoss) {
+      // A cave without a boss: the last wave down wins it.
+      this.state = "won";
+      this.fx.slowmo(0.25, 1.2);
+      sfx.clear();
+      this.after(0.9, () => this.banner(this.cave ? `${this.cave.name.toUpperCase()} CLEARED` : "ROOM CLEAR", "Press A / Enter to go back to the map", true));
     } else {
       // Last wave down: a breath, then the ground starts shaking.
       this.fx.slowmo(0.2, 1.2);
@@ -461,7 +485,7 @@ export class Arena implements World {
       this.cine = { kind: "clear", t: 0, dur: 1.6, locksInput: false };
       this.bossTimer = this.after(2.4, () => {
         this.bossTimer = null;
-        if (this.state === "between") this.startWave(WAVES.length);
+        if (this.state === "between") this.startWave(this.waves.length);
       });
     }
   }
@@ -614,7 +638,8 @@ export class Arena implements World {
   }
 
   hurtPlayer(p: Player, dmg: number, from: Vec, kb: number) {
-    if (this.state === "won" || this.state === "lost" || !p.hurt(dmg, from, kb)) return;
+    if (this.state === "won" || this.state === "lost") return;
+    if (!p.hurt(this.cave ? Math.round(dmg * this.cave.dmgMul) : dmg, from, kb)) return;
     this.fx.shake(220, 0.012);
     this.fx.freeze(0.07);
     this.fx.number({ x: p.x, y: m(110), z: p.z }, dmg, false, CSS.danger);
@@ -783,7 +808,7 @@ export class Arena implements World {
   private onLose() {
     this.state = "lost";
     this.fx.slowmo(0.25, 1.4);
-    this.banner(this.coop ? "BOTH LOFIS ARE DOWN" : "LOFI IS DOWN", "Press A / Enter to try again", true);
+    this.banner(this.coop ? "BOTH LOFIS ARE DOWN" : "LOFI IS DOWN", this.cave ? "Press A / Enter to go back to the map" : "Press A / Enter to try again", true);
   }
 
   // ---------------------------------------------------------------- loop

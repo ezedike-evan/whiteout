@@ -41,6 +41,7 @@ export class CamRig implements ViewLink {
   private follow = new THREE.Vector3();
   private followReady = false;
   private cineK = 0;
+  private enterK = 0;
   private titleK = 1;
   private titleA = -Math.PI / 2 + 0.55;
   private kick = 0;
@@ -90,6 +91,7 @@ export class CamRig implements ViewLink {
     this.followReady = false;
     this.holdThird = 0;
     this.cineK = 0;
+    this.enterK = 0;
     this.coopReady = false;
   }
 
@@ -216,6 +218,19 @@ export class CamRig implements ViewLink {
       this.helper.rotateY(this.shake.yaw);
       this.helper.rotateX(this.shake.pitch);
       const c = smoothstep(this.cineK);
+      cam.position.lerp(this.helper.position, c);
+      cam.quaternion.slerp(this.helper.quaternion, c);
+    }
+
+    // Entering a cave: a low dolly in from the mouth, rising up to Lofi's shoulder as the first wave is called.
+    this.enterK = approach(this.enterK, cine && cine.kind === "enter" ? 1 : 0, dt / (cine ? 0.25 : 0.7));
+    if (this.enterK > 0.001) {
+      const u = smoothstep(clamp((cine ? cine.t : cine === null ? 1 : 0) / (cine ? cine.dur : 1), 0, 1));
+      this.helper.position.set(px + 2.4 * (1 - u), 0.9 + 2.6 * u, pz + 20 - 11 * u);
+      this.helper.lookAt(px, 1.1 + 0.4 * u, pz - 6 + 2 * u);
+      this.helper.rotateY(this.shake.yaw);
+      this.helper.rotateX(this.shake.pitch);
+      const c = smoothstep(this.enterK);
       cam.position.lerp(this.helper.position, c);
       cam.quaternion.slerp(this.helper.quaternion, c);
     }
