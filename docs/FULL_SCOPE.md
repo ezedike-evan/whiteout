@@ -1,5 +1,8 @@
 # WHITEOUT: Full scope and build plan (set 2026-12-11)
 
+> The build plan and roadmap now live in [BUILD_BRIEFING.md](BUILD_BRIEFING.md). zkLogin, Commanders and the
+> language-model Jarvis are postponed until the game itself runs.
+
 This is the full vision for the game and the order we build it in. It builds on the snowy world and the
 combat already in `game3d/`, and it replaces the parts of `GAME_DESIGN.md` that conflict with it (the 2v2
 arena, the Kiosk costume marketplace and the on-chain escrow). Deadline for the hackathon slice:
