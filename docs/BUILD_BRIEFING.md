@@ -5,6 +5,20 @@ design decisions made with the owner, the Sui research, and a roadmap where ever
 Longer detail on the game itself is in [FULL_SCOPE.md](FULL_SCOPE.md); older design notes are in
 [GAME_DESIGN.md](GAME_DESIGN.md) and [3D_SPEC.md](3D_SPEC.md). Where documents disagree, this one wins, then FULL_SCOPE.md.
 
+## 0. Strategy: stand out by combining what nobody combines
+
+Everyone enters a game, or a chatbot, or a runner, or a wallet-connect page. Building what everyone builds only lowers
+the odds. WHITEOUT stands out because it joins things that are rarely joined: **a real game with a real AI layer**
+(very few games have one), built **on Sui** with the Sui primitives that almost nobody is using yet (**tunnels**, zkLogin,
+and later **mainnet** and the **TradePort API** selling real Mystic Yetis as playable characters). A game that helps Lofi sell
+its Yetis is something the Lofi team can use, which is a reason for them to keep looking. Gamers get a fun, easy game; the Lofi
+team gets a sales channel; the Sui team sees its own stack used in a way no one else showed. None of this is required by the
+hackathon; that is the point.
+
+The risk of doing everything at once is a pile of half-finished parts, so we build in **stages that each leave something
+complete**: (1) the game, (2) the AI Jarvis, (3) Sui sign-in, objects and tunnels, (4) Commanders and TradePort on mainnet.
+Wherever we stop, there is a finished product. Nothing is dropped; things are ordered.
+
 ## 1. The hackathon
 
 - **CLAY Hackathon III** (Code Like a Yeti), hosted by Lofi the Yeti / Lofi Foundation, on Sui. Ends **2026-12-31**,
@@ -55,7 +69,9 @@ has something to do. The snowy mountain theme stays and grows into an endless ma
 
 ### Troops
 
-First slice: **archers only.** An archer fires about one arrow every 10 seconds (tunable). Later: club fighters, shield
+First slice: **archers only.** Archers are not on the ground. In a cave they sit on ledges and the mountain top
+above the fight, so when the player looks up they see archers firing down. (Placement and look will change over time.)
+An archer fires about one arrow every 10 seconds (tunable). Later: club fighters, shield
 troops, healers, scouts, then drones, artillery, bombers. Enemies also get more types: ledge archers, club fighters,
 brutes, cave bosses.
 
@@ -64,8 +80,8 @@ brutes, cave bosses.
 Jarvis chooses what every archer shoots. It scores each enemy and assigns targets. Considerations: finish nearly dead
 enemies (focus fire), hit whoever is damaging Lofi or the troops most, protect Lofi, spread targets so arrows are not
 wasted on a dead enemy, and pull troops back when they are about to be overrun. **This is plain deterministic code that
-runs locally and instantly.** The language model ("Jarvis intelligence": plain-language orders, banter, memory) comes
-later through a server function and is **not part of the current build.**
+runs locally and instantly.** The language model ("Jarvis intelligence": plain-language orders, banter, memory) is **the next stage after the game loop**
+and goes through a server function. It is the AI half of an "AI plus game" entry, so it is not optional.
 
 ### Base and events
 
@@ -87,15 +103,15 @@ open the game every day.
 |---|---|
 | Player-vs-player, clans, attacking castles, 2v2 arena | Removed for now. Roadmap. |
 | Kiosk costume marketplace, on-chain escrow | Removed. The "collect the pieces" idea becomes a progress bar later. |
-| Google sign-in (zkLogin) | **Not now.** Later. |
-| Commanders (NFT characters, card checkout, backend minting) | **Not now.** Later. |
-| TradePort API (buying real Mystic Yetis on mainnet) | Later, once the game is far along. |
-| Jarvis intelligence (language model) | Later. For now Jarvis is local scoring code. |
-| Tunnels (see section 5) | Researched, to be designed in once the game runs. |
+| Google sign-in (zkLogin) | Sequenced after the game and the AI Jarvis. Will be built. |
+| Commanders (NFT characters, card checkout, backend minting) | Will be built, after Sui sign-in. Includes importing all 5,555 Mystic Yetis and giving each a special power. |
+| TradePort API (buying real Mystic Yetis on mainnet) | Will be built, on **mainnet**. Request the API key early. Makes the game a sales channel for Lofi. |
+| Jarvis intelligence (language model) | **Soon**, right after the game loop. Until then Jarvis is local scoring code. |
+| Tunnels (see section 5) | In scope. Deep research under way; design into the game from the start (deterministic sim, run log). |
 | Mobile | Desktop and controller first. Touch is an added input device later; keep screens responsive and route actions through the bindings layer. |
 | Saves | Browser (`localStorage`) first. A server database comes with the Sui stage. |
 
-The game comes first. Sui work follows once the loop is fun.
+The game comes first, then the AI, then Sui, then Commanders and TradePort. All of it is in scope.
 
 ## 5. Sui "tunnels": research summary
 
@@ -162,7 +178,8 @@ If a step cannot be seen, it is not done. Every milestone ends with a deployed b
 
 Total about 21 days, which is more than we have, so something shrinks: M11 is the first to shrink, then M10's building
 count. M0 to M9 is the part judges feel, so it is protected. **Risk:** a Sui hackathon entry with no Sui in it can score
-badly; keep M12 even if it is thin.
+badly; keep M12 even if it is thin. M12 is the *minimum*: the full Sui work (zkLogin, owned Lofi / Jarvis / Commander objects,
+tunnels, Commanders, TradePort on mainnet) follows as stages 3 and 4 and may continue past the first submission.
 
 The deterministic-sim work (section 5) happens inside M6 to M8 and costs about half a day extra, but pays back in every
 later test.
