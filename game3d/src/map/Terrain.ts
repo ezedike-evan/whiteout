@@ -122,8 +122,13 @@ export class Terrain {
   }
 
   /** The convoy road: a strip south of the plateau kept clear of trees and rocks, where a long convoy lines up. */
-  private onRoad(x: number, z: number): boolean {
+  onRoad(x: number, z: number): boolean {
     return Math.abs(x) < 15 && z > -12 && z < 360;
+  }
+
+  /** Meters from (x, z) to the nearest map edge (negative outside). */
+  edgeAt(x: number, z: number): number {
+    return HALF - Math.max(Math.abs(x), Math.abs(z));
   }
 
   /** 0..1: how much of a frozen lake is here (1 = inside a lake). */

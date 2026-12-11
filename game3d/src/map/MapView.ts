@@ -11,9 +11,11 @@ import { fitStage } from "../core/fit";
 import { angleDiff, clamp } from "../core/math";
 import { createStage, type Stage } from "../render/stage";
 import { CONVOY, Convoy } from "../sim/Convoy";
+import { OUTPOST, Outposts, type OutpostWorld } from "../sim/Outposts";
 import { Truck, TRUCK, type TruckEnv, type TruckInput } from "../sim/Truck";
 import { createSky } from "../world/level-sky";
 import { createWeather } from "../world/level-weather";
+import { createOutpostView, tierCss, type OutpostView } from "./OutpostModel";
 import { MAP, Terrain, type Biome } from "./Terrain";
 import { WHEEL, WHEEL_POS, createTruckView, type TruckView } from "./TruckModel";
 
@@ -55,6 +57,11 @@ export class MapView {
     return this.rigs[0].view;
   }
   private env: TruckEnv;
+  /** The caves out on the map: they rise at random places, can be claimed by one patrol, and sink when cleared. */
+  readonly outposts: Outposts;
+  private outpostViews = new Map<number, OutpostView>();
+  private marks: HTMLCanvasElement;
+  private marksVersion = -1;
   private acc = 0;
   /** 0 chase, 1 cab, 2 overview. */
   camMode = 0;
@@ -96,11 +103,15 @@ export class MapView {
     this.terrain = new Terrain(Number(q.get("seed") ?? 7) | 0);
     this.sky.mesh.renderOrder = 3;
     scene.add(this.terrain.group, this.sky.mesh, this.weather.snow);
+    this.outposts = new Outposts(this.outpostWorld(), this.terrain.seed, Math.max(0, Number(q.get("outposts") ?? OUTPOST.count) | 0));
     this.env = {
       heightAt: (x, z) => this.terrain.heightAt(x, z),
       gripAt: (x, z) => this.terrain.gripAt(x, z),
       limit: MAP.size / 2 - 8,
-      obstacles: (x, z, r, out) => this.terrain.solidsNear(x, z, r, out),
+      obstacles: (x, z, r, out) => {
+        this.terrain.solidsNear(x, z, r, out);
+        this.outposts.obstacles(x, z, r, out);
+      },
     };
     this.control = q.has("fly") ? "fly" : "drive";
     this.convoy.reset(0, 24, 0, Math.max(0, Number(q.get("soldiers") ?? 30) | 0));
@@ -112,6 +123,7 @@ export class MapView {
     this.hint = document.createElement("div");
     this.mini = document.createElement("canvas");
     this.miniDot = document.createElement("div");
+    this.marks = document.createElement("canvas");
     this.buildOverlay(ui);
     this.bind(canvas);
     this.goTo(this.places[0] ?? { name: "start", x: 0, z: 70, up: 28, yaw: 0, pitch: -0.28 });
@@ -129,6 +141,68 @@ export class MapView {
     this.stage.renderer.compile(scene, this.camera);
     this.ready = true;
     requestAnimationFrame(this.frame);
+  }
+
+  // ------------------------------------------------------------------ outposts
+
+  /** What the outpost spawner needs to know about the land. */
+  private outpostWorld(): OutpostWorld {
+    const t = this.terrain;
+    return {
+      heightAt: (x, z) => t.heightAt(x, z),
+      lakeAt: (x, z) => t.lakeAt(x, z),
+      edgeAt: (x, z) => t.edgeAt(x, z),
+      onRoad: (x, z) => t.onRoad(x, z),
+      solidsNear: (x, z, r, out) => t.solidsNear(x, z, r, out),
+    };
+  }
+
+  /** Keep one drawn cave per outpost: add the new ones, remove the sunk ones, and animate the rest. */
+  private syncOutposts() {
+    const scene = this.stage.scene;
+    const live = new Set<number>();
+    const cam = this.camera.position;
+    for (const o of this.outposts.list) {
+      live.add(o.id);
+      let v = this.outpostViews.get(o.id);
+      if (!v) {
+        // Stand on the lowest ground around the cave, so no side hangs in the air.
+        let low = this.terrain.heightAt(o.x, o.z);
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          low = Math.min(low, this.terrain.heightAt(o.x + Math.cos(a) * 6, o.z + Math.sin(a) * 6));
+        }
+        v = createOutpostView(o, low - 0.3);
+        this.outpostViews.set(o.id, v);
+        scene.add(v.root);
+      }
+      const near = Math.hypot(o.x - cam.x, o.z - cam.z) < VIEW_RANGE.fogFar + 30;
+      v.pose(o, near);
+    }
+    for (const [id, v] of this.outpostViews) {
+      if (!live.has(id)) {
+        v.root.removeFromParent();
+        this.outpostViews.delete(id);
+      }
+    }
+  }
+
+  /** Put the truck (or the camera) in front of an outpost's mouth, facing it. */
+  goToOutpost(id?: number) {
+    const o = id === undefined ? this.outposts.nearest(this.truck.s.x, this.truck.s.z)?.outpost : this.outposts.get(id);
+    if (!o) return;
+    const fx = -Math.sin(o.yaw);
+    const fz = -Math.cos(o.yaw);
+    const x = o.x + fx * 38;
+    const z = o.z + fz * 38;
+    const yaw = o.yaw + Math.PI;
+    this.goTo({ name: "outpost", x, z, up: 14, yaw: (yaw * 180) / Math.PI, pitch: -0.18, drive: { x, z, yaw } });
+  }
+
+  /** The nearest outpost that is still standing is cleared: it sinks, and another rises elsewhere a little later. */
+  clearNearest() {
+    const n = this.outposts.nearest(this.truck.s.x, this.truck.s.z);
+    if (n) this.outposts.clear(n.outpost.id);
   }
 
   // ------------------------------------------------------------------ places worth looking at
@@ -185,6 +259,8 @@ export class MapView {
       this.keys.add(e.code);
       if (e.code === "Minus" || e.code === "Equal") this.setSoldiers(this.convoy.soldiers + (e.code === "Equal" ? 1 : -1) * (e.shiftKey ? 1 : CONVOY.perTruck));
       else if (e.code === "KeyV") this.toggleControl();
+      else if (e.code === "KeyO") this.goToOutpost();
+      else if (e.code === "KeyK") this.clearNearest();
       else if (e.code === "KeyC" && this.control === "drive") this.camMode = (this.camMode + 1) % 3;
       else if (e.code === "KeyR" && this.control === "drive") {
         this.convoy.reset(0, 24, 0);
@@ -258,6 +334,7 @@ export class MapView {
     this.time += dt;
     this.stepTruck(dt);
     this.poseTruck(dt);
+    this.syncOutposts();
     if (this.control === "drive") this.driveCamera(dt);
     else {
       this.move(dt);
@@ -303,6 +380,7 @@ export class MapView {
     const inp = this.readDriveInput();
     while (this.acc >= STEP) {
       this.convoy.step(STEP, inp, this.env);
+      this.outposts.step(STEP);
       this.acc -= STEP;
     }
   }
@@ -411,8 +489,9 @@ export class MapView {
       aim = new THREE.Vector3(s.x + back.x * (half - 4), ground + 1, s.z + back.z * (half - 4));
       want = new THREE.Vector3(aim.x + back.x * H * 0.5, ground + H, aim.z + back.z * H * 0.5);
     } else {
-      const dist = (9.6 + speed * 0.17) * this.zoom;
-      const height = (3.5 + speed * 0.05 + this.pitchOff * 8) * Math.sqrt(this.zoom);
+      // Close and high enough to look down over the truck behind (its roof is 3.2 m up, and it sits 10 m back).
+      const dist = (7.6 + speed * 0.12) * this.zoom;
+      const height = (4.6 + speed * 0.04 + this.pitchOff * 8) * Math.sqrt(this.zoom);
       want = new THREE.Vector3(s.x + back.x * dist, ground + height, s.z + back.z * dist);
       aim = new THREE.Vector3(s.x - back.x * (3 + speed * 0.2), ground + 1.9 + this.pitchOff * 2, s.z - back.z * (3 + speed * 0.2));
     }
@@ -504,18 +583,22 @@ export class MapView {
       .mp .hint { position:absolute; left:14px; bottom:12px; padding:6px 10px; border-radius:8px; background:rgba(13,17,36,.6); color:#bfd3f3; font-weight:500; }
       .mp .mini { position:absolute; right:14px; bottom:14px; width:176px; height:176px; border-radius:10px; border:1px solid rgba(191,230,255,.35); overflow:hidden; background:#0d1124; }
       .mp .mini canvas { width:100%; height:100%; display:block; image-rendering:pixelated; }
+      .mp .mini canvas.marks { position:absolute; left:0; top:0; }
       .mp .mini i { position:absolute; width:9px; height:9px; margin:-4.5px 0 0 -4.5px; border-radius:50%; background:#ffd166; border:2px solid #14182b; }
     `;
     document.head.append(css);
     this.overlay.className = "mp";
     this.panel.className = "panel";
     this.hint.className = "hint";
-    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · -/= soldiers · R reset · V fly · 1-5 places · P hide";
+    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · -/= soldiers · O go to nearest cave · K clear it · R reset · V fly · 1-5 places · P hide";
     const wrap = document.createElement("div");
     wrap.className = "mini";
     this.mini.width = 176;
     this.mini.height = 176;
-    wrap.append(this.mini, this.miniDot);
+    this.marks.className = "marks";
+    this.marks.width = 176;
+    this.marks.height = 176;
+    wrap.append(this.mini, this.marks, this.miniDot);
     this.overlay.append(this.panel, this.hint, wrap);
     ui.append(this.overlay);
     this.drawMinimap();
@@ -552,8 +635,32 @@ export class MapView {
     ctx.putImageData(img, 0, 0);
   }
 
+  /** The caves on the minimap: a dot in each tier color, hollow while a patrol is inside, redrawn only when something changed. */
+  private drawMarks() {
+    if (this.marksVersion === this.outposts.version) return;
+    this.marksVersion = this.outposts.version;
+    const ctx = this.marks.getContext("2d")!;
+    const n = this.marks.width;
+    ctx.clearRect(0, 0, n, n);
+    for (const o of this.outposts.list) {
+      const x = (o.x / MAP.size + 0.5) * n;
+      const y = (o.z / MAP.size + 0.5) * n;
+      ctx.beginPath();
+      ctx.arc(x, y, o.state === "rising" || o.state === "sinking" ? 2.5 : 4, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#14182b";
+      ctx.stroke();
+      ctx.fillStyle = tierCss(o.tier);
+      if (o.state === "claimed") {
+        ctx.strokeStyle = tierCss(o.tier);
+        ctx.stroke();
+      } else ctx.fill();
+    }
+  }
+
   private updateOverlay() {
     if (!this.showOverlay) return;
+    this.drawMarks();
     const p = this.control === "drive" ? this.truckView.root.position : this.pos;
     const t = this.terrain;
     const yawNow = this.control === "drive" ? this.truck.s.yaw : this.yaw;
@@ -569,13 +676,56 @@ export class MapView {
       (this.control === "drive"
         ? `truck ${(Math.abs(this.truck.forwardSpeed) * 3.6).toFixed(0)} km/h${this.truck.forwardSpeed < -0.5 ? " R" : ""}  grip ${(this.truck.grip * 100).toFixed(0)}%  slide ${this.truck.slideSpeed.toFixed(1)}\n` +
           `soldiers ${this.convoy.soldiers} (- / = to change) · ${this.convoy.trucks} truck${this.convoy.trucks === 1 ? "" : "s"}  camera ${["chase", "cab", "overview"][this.camMode]}`
-        : `${this.mode} · speed ${this.speed.toFixed(0)} m/s`);
+        : `${this.mode} · speed ${this.speed.toFixed(0)} m/s`) +
+      this.outpostLine();
     const k = this.mini.parentElement!.clientWidth || 176;
     this.miniDot.style.left = `${((p.x / MAP.size + 0.5) * k).toFixed(1)}px`;
     this.miniDot.style.top = `${((p.z / MAP.size + 0.5) * k).toFixed(1)}px`;
   }
 
+  private outpostLine(): string {
+    const list = this.outposts.list;
+    const n = this.outposts.nearest(this.truck.s.x, this.truck.s.z);
+    const open = list.filter((o) => o.state === "open").length;
+    return `\ncaves ${list.length} (${open} open)` + (n ? ` · nearest tier ${n.outpost.tier} ${n.outpost.state} ${n.dist.toFixed(0)} m` : "");
+  }
+
   // ------------------------------------------------------------------ test hooks (window.map)
+
+  /**
+   * Test hook: run a fresh outpost spawner on this map (own seed, count) through a script, and report what it did.
+   * `steps` is a list of [seconds to run, how many open outposts to clear first]. Cleared ones are the lowest ids.
+   */
+  outpostsRun(seed: number, count: number, steps: [number, number][] = []) {
+    const op = new Outposts(this.outpostWorld(), seed, count);
+    const snap = () => op.list.map((o) => ({ id: o.id, x: +o.x.toFixed(2), z: +o.z.toFixed(2), yaw: +o.yaw.toFixed(3), tier: o.tier, state: o.state }));
+    const first = snap();
+    const log: { t: number; n: number; states: string }[] = [];
+    let t = 0;
+    for (const [secs, clearN] of steps) {
+      const open = op.list.filter((o) => o.state === "open").sort((a, b) => a.id - b.id);
+      for (let i = 0; i < clearN && i < open.length; i++) op.clear(open[i].id);
+      for (let i = 0; i < Math.round(secs * 60); i++) op.step(1 / 60);
+      t += secs;
+      log.push({ t, n: op.list.length, states: op.list.map((o) => o.state[0]).join("") });
+    }
+    // Check every outpost against the real land, from outside the spawner's own code.
+    const bad: string[] = [];
+    const sol: number[] = [];
+    for (const o of op.list) {
+      sol.length = 0;
+      this.terrain.solidsNear(o.x, o.z, OUTPOST.clearRadius, sol);
+      if (sol.length) bad.push(`#${o.id} has ${sol.length / 3} trees/rocks within ${OUTPOST.clearRadius} m`);
+      if (this.terrain.lakeAt(o.x, o.z) > 0.01) bad.push(`#${o.id} is on a lake`);
+      if (this.terrain.onRoad(o.x, o.z)) bad.push(`#${o.id} is on the convoy road`);
+      if (Math.hypot(o.x, o.z) < OUTPOST.minFromBase) bad.push(`#${o.id} is ${Math.hypot(o.x, o.z).toFixed(0)} m from the base`);
+      if (this.terrain.edgeAt(o.x, o.z) < OUTPOST.minFromRim) bad.push(`#${o.id} is near the rim`);
+    }
+    let closest = Infinity;
+    for (let i = 0; i < op.list.length; i++) for (let j = i + 1; j < op.list.length; j++) closest = Math.min(closest, Math.hypot(op.list[i].x - op.list[j].x, op.list[i].z - op.list[j].z));
+    return { first, last: snap(), log, bad, closest, version: op.version };
+  }
+
 
   /** Put the camera (or, when driving, the truck) somewhere: meters for x / z / up (height above ground), degrees for yaw / pitch. */
   tp(x: number, z: number, up = 30, yawDeg = 0, pitchDeg = -15) {
@@ -590,6 +740,8 @@ export class MapView {
       calls: r.render.calls,
       tris: r.render.triangles,
       chunksShown: this.hud.shown,
+      caves: this.outposts.list.length,
+      cavesDrawn: this.outpostViews.size,
       seed: this.terrain.seed,
       trees: this.terrain.stats.trees,
       rocks: this.terrain.stats.rocks,

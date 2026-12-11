@@ -80,6 +80,7 @@ ringed by high peaks, with a flat plateau in the middle for the mansion. You dri
 | Camera: chase / cab / overview | C | Y |
 | Zoom, look around | Mouse wheel; click, then move the mouse | |
 | More / fewer soldiers (10 per truck, Shift for 1) | = / - | |
+| Drive to the nearest cave / clear it | O / K | |
 | Put the truck back on the plateau | R | |
 | Free-fly camera instead (`?fly` starts in it) | V | |
 | Jump to a lake, peak, forest, the rim | 1-5 | |
@@ -96,6 +97,16 @@ Check it all with `node tools/mapcheck.mjs` (the dev server must be running).
 
 ![Chase camera](docs/media/map/04-truck-chase.png)
 ![A convoy of five trucks from above](docs/media/map/06-convoy.png)
+
+The caves: 14 outposts stand on the map at any time, each with a difficulty tier from 1 to 5 shown by colour (green, yellow,
+orange, red, violet), by a tall light beacon you can steer toward from far away, by torches at the mouth and by one crystal
+on the arch for each tier. Easy ones sit near home and the deadly ones far out. Only one patrol can be in a cave at a time.
+When a cave is cleared it sinks into the ground and a new one rises somewhere else a few seconds later. Caves are solid:
+the truck cannot drive into the rock. They show on the minimap as dots in their tier colour. For now `O` drives you to the
+nearest cave and `K` clears it, so the whole cycle can be watched; `?outposts=N` sets how many stand at once.
+
+![A tier 4 cave](docs/media/map/07-cave.png)
+![Beacons across the snow](docs/media/map/08-beacons.png)
 ![Ridges and a frozen lake](docs/media/map/03-ridges.png)
 
 Shortcuts: `?boss` jumps to the RIMEJAWs, `?wave=4` starts at the icefall wave, `?coop` opens on 2 players, `?fps` shows the frame rate.

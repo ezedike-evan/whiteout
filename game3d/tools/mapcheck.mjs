@@ -118,6 +118,38 @@ const c1 = await sim(`return map.simulateConvoy({ soldiers: 50, env: { grip: 0.5
 const c2 = await sim(`return map.simulateConvoy({ soldiers: 50, env: { grip: 0.55 } }, ${SLALOM}, 20).state;`);
 check(c1 === c2, "the same drive gives the same convoy, twice");
 
+// 4c. Outposts: caves that rise at random with a tier, taken by one patrol at a time, and sink when cleared.
+const ops = await sim(`return map.outpostsRun(7, 14);`);
+check(ops.first.length === 14 && ops.first.every((o) => o.state === "open"), "14 caves stand on the map at the start, all open", `${ops.first.length}`);
+check(ops.bad.length === 0, "every cave is on dry, level, open ground away from the base, road and rim", ops.bad.slice(0, 3).join("; "));
+check(ops.closest >= 130, "caves keep their distance from each other", `closest ${ops.closest.toFixed(0)} m`);
+const tiers = new Set(ops.first.map((o) => o.tier));
+check([...tiers].every((t) => t >= 1 && t <= 5) && tiers.size >= 3, "caves come in several tiers (1-5)", [...tiers].sort().join(","));
+const stats = await sim(`const r = map.outpostsRun(3, 40); return { n: r.last.length, near: r.last.filter((o) => Math.hypot(o.x, o.z) < 330).map((o) => o.tier), far: r.last.filter((o) => Math.hypot(o.x, o.z) > 450).map((o) => o.tier), bad: r.bad };`);
+const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+check(stats.n >= 25 && stats.bad.length === 0, "a crowded map still fits 25+ valid caves", `${stats.n} placed`);
+check(stats.near.length >= 3 && stats.far.length >= 3 && mean(stats.far) > mean(stats.near) + 0.8, "harder caves sit farther from home", `mean tier ${mean(stats.near).toFixed(1)} near (${stats.near.length}), ${mean(stats.far).toFixed(1)} far (${stats.far.length})`);
+const SCRIPT = "[[0, 2], [5, 0], [3, 0], [4, 0], [6, 0]]";
+const life = await sim(`return map.outpostsRun(7, 14, ${SCRIPT});`);
+const [l0, l1, l2, l3, l4] = life.log;
+check(l0.states.split("s").length - 1 === 2, "a cleared cave starts to sink", l0.states);
+check(l1.n === 12 && l2.n === 12, "it is gone once sunk, and its replacement waits a few seconds", `${l1.n}, then ${l2.n} caves`);
+check(l3.n === 14 && l3.states.includes("r"), "a new cave rises to take its place", l3.states);
+check(l4.n === 14 && l4.states === "o".repeat(14), "and then it stands open like the rest", l4.states);
+check(life.bad.length === 0 && life.closest >= 130, "the replacements are valid too", life.bad[0] ?? `closest ${life.closest.toFixed(0)} m`);
+const newOnes = life.last.filter((o) => o.id > 14);
+check(newOnes.length === 2 && newOnes.every((n) => !life.first.some((f) => Math.hypot(f.x - n.x, f.z - n.z) < 1)), "new caves appear somewhere else", newOnes.map((o) => `#${o.id} tier ${o.tier}`).join(", "));
+const o1 = await sim(`return JSON.stringify(map.outpostsRun(7, 14, ${SCRIPT}));`);
+const o2 = await sim(`return JSON.stringify(map.outpostsRun(7, 14, ${SCRIPT}));`);
+const o3 = await sim(`return JSON.stringify(map.outpostsRun(8, 14, ${SCRIPT}));`);
+check(o1 === o2 && o1 !== o3, "same seed gives the same caves and replacements; another seed gives others");
+const claim = await sim(`const op = map.outposts; const id = op.list[0].id; const r = []; r.push(op.claim(id, 1)); r.push(op.claim(id, 2)); op.release(id); r.push(op.claim(id, 2)); r.push(op.get(id).by); op.clear(id); r.push(op.claim(id, 3)); r.push(op.get(id).state); return r;`);
+check(claim[0] === true && claim[1] === false, "one patrol at a time: a second patrol cannot take a claimed cave");
+check(claim[2] === true && claim[3] === 2, "a cave handed back can be taken by another patrol");
+check(claim[4] === false && claim[5] === "sinking", "a cleared (sinking) cave cannot be taken");
+const rockHit = await sim(`const o = map.outposts.list[1]; const fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw); const r = map.simulate({ x: o.x + fx * 38, z: o.z + fz * 38, yawDeg: (o.yaw + Math.PI) * 180 / Math.PI, speed: 8 }, ${GAS}, 12); return { d: Math.hypot(r.x - o.x, r.z - o.z), speed: r.speed, hit: r.hit };`);
+check(rockHit.d > 7.5 && rockHit.d < 20 && Math.abs(rockHit.speed) < 2, "the truck cannot drive into the cave rock", `stopped ${rockHit.d.toFixed(1)} m from its centre, hit ${rockHit.hit.toFixed(1)} m/s`);
+
 // 5. The truck on the real map in the page: drive it with the keys and see it move.
 await b.goto(`${URL}/?map&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
@@ -143,6 +175,19 @@ await press("keydown", "KeyR");
 await press("keyup", "KeyR");
 const reset = await drive(0.2);
 check(Math.hypot(reset.pos.x, reset.pos.z - 24) < 3, "R puts the truck back on the plateau");
+await press("keydown", "KeyO");
+await press("keyup", "KeyO");
+const atCave = await drive(0.2);
+const nearCave = await b.evalJs(`(() => { const n = map.outposts.nearest(map.truck.s.x, map.truck.s.z); return { d: n.dist, tier: n.outpost.tier }; })()`);
+check(nearCave.d > 30 && nearCave.d < 45, "O drives the truck to the nearest cave and faces it", `${nearCave.d.toFixed(0)} m from tier ${nearCave.tier}`);
+const openBefore = await b.evalJs("map.outposts.list.filter((o) => o.state === 'open').length");
+await press("keydown", "KeyK");
+await press("keyup", "KeyK");
+const openAfter = await b.evalJs("map.outposts.list.filter((o) => o.state === 'open').length");
+check(openAfter === openBefore - 1, "K clears the nearest cave (it starts to sink)", `${openBefore} open, then ${openAfter}`);
+await b.evalJs("new Promise((r) => setTimeout(r, 1500))");
+const drawn = await b.evalJs("map.info()");
+check(drawn.cavesDrawn === drawn.caves && drawn.caves >= 13, "every cave standing is drawn (the sunk one is taken away)", `${drawn.cavesDrawn} drawn, ${drawn.caves} standing`);
 await b.goto(`${URL}/?map&fly&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 
