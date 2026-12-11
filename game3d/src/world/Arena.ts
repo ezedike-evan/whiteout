@@ -41,10 +41,44 @@ export interface HealZone {
 }
 
 export const WAVES: EnemyKind[][] = [
-  ["imp", "imp", "imp", "imp"],
-  ["imp", "archer", "imp", "imp", "archer"],
-  ["brute", "imp", "archer", "imp", "imp", "archer"],
+  ["imp", "imp", "imp", "imp", "imp", "imp"],
+  ["imp", "archer", "imp", "imp", "archer", "imp", "archer"],
+  ["brute", "imp", "archer", "imp", "imp", "archer", "imp", "archer"],
+  // ICEFALL: icicles rain down the whole wave (see ICEFALL).
+  ["imp", "archer", "imp", "imp", "archer", "brute", "imp", "archer", "imp"],
 ];
+
+/** A falling icicle: its shadow grows for `dur` seconds, the last FALL of them it drops, then it shatters. */
+export interface Icicle {
+  x: number;
+  z: number;
+  /** Seconds since it appeared. */
+  t: number;
+  dur: number;
+}
+
+/**
+ * Icicles falling from the cliffs. Each one is telegraphed by a growing shadow and a ring, so it can
+ * always be dodged; it hurts anyone under it when it lands (enemies too: lure them in).
+ */
+export const ICEFALL = {
+  /** Wave index (0-based) that is the icefall wave, and its icicles per second. */
+  wave: 3,
+  rate: 1.7,
+  /** Icicles per second during the final stage. */
+  bossRate: 0.75,
+  /** Share of icicles aimed at a Lofi (the rest fall anywhere). */
+  aimed: 0.4,
+  /** Warning time before impact, and the drop at its end (seconds). */
+  warn: 1.25,
+  fall: 0.55,
+  /** Height it falls from (meters), impact radius, damage, knockback. */
+  height: 5,
+  radius: m(72),
+  dmg: 14,
+  kb: m(320),
+  max: 24,
+} as const;
 
 /**
  * The final stage: two RIMEJAWs side by side at the gate, each with this share of the usual health,
@@ -114,6 +148,9 @@ export class Arena implements World {
   shards: Shard[] = [];
   /** Active healing circles (normally zero or one). */
   heals: HealZone[] = [];
+  /** Icicles on their way down. */
+  icicles: Icicle[] = [];
+  private iceAcc = 0;
   private act: Actions | null = null;
   private pending = 0;
 
@@ -234,6 +271,8 @@ export class Arena implements World {
     this.enemies = [];
     this.shards = [];
     this.heals = [];
+    this.icicles = [];
+    this.iceAcc = 0;
     this.timers = [];
     this.bossTimer = null;
     this.clock = 0;
@@ -293,7 +332,8 @@ export class Arena implements World {
     if (i >= WAVES.length) return this.startBoss();
     this.wave = i;
     this.state = "fight";
-    this.banner(`WAVE ${i + 1}`, i === WAVES.length - 1 ? "The Brute wakes up" : "", false);
+    const sub = i === ICEFALL.wave ? "ICEFALL: watch the shadows" : i === 2 ? "The Brute wakes up" : "";
+    this.banner(`WAVE ${i + 1}`, sub, false);
     sfx.wave();
     WAVES[i].forEach((kind, n) => this.after(0.25 + n * 0.26, () => this.spawnAt(kind)));
     this.pending = WAVES[i].length;
@@ -837,6 +877,7 @@ export class Arena implements World {
     this.cub.update(dt);
     for (const e of this.enemies) e.update(dt);
     this.updateShards(dt);
+    this.updateIcicles(dt);
     this.separate();
 
     // Remove the dead.
@@ -872,6 +913,60 @@ export class Arena implements World {
   /** The last actions the sim saw (for the HUD and tests). */
   get lastActions() {
     return this.act;
+  }
+
+  /** Icicles per second right now: the icefall wave, lighter in the final stage, none between waves. */
+  get iceRate(): number {
+    if (this.state !== "fight" || this.quiet) return 0;
+    if (this.bossStage) return this.bosses.some((b) => b.bs !== "intro") ? ICEFALL.bossRate : 0;
+    return this.wave === ICEFALL.wave ? ICEFALL.rate : 0;
+  }
+
+  /** Drop an icicle here now (tests, and the spawner). */
+  dropIcicle(x: number, z: number) {
+    this.icicles.push({ x: clamp(x, BOUNDS.minX, BOUNDS.maxX), z: clamp(z, BOUNDS.minZ, BOUNDS.maxZ), t: 0, dur: ICEFALL.warn });
+  }
+
+  private updateIcicles(dt: number) {
+    const I = ICEFALL;
+    // Spawn.
+    const rate = this.iceRate;
+    if (rate > 0 && this.icicles.length < I.max) {
+      this.iceAcc += dt * rate;
+      while (this.iceAcc >= 1) {
+        this.iceAcc -= 1;
+        const live = this.players.filter((p) => !p.dead);
+        if (live.length && Math.random() < I.aimed) {
+          // Aimed: where that Lofi is heading, give or take a step.
+          const p = live[Math.floor(Math.random() * live.length)];
+          this.dropIcicle(p.x + p.vx * I.warn * 0.5 + rand(-m(40), m(40)), p.z + p.vz * I.warn * 0.5 + rand(-m(40), m(40)));
+        } else this.dropIcicle(rand(BOUNDS.minX, BOUNDS.maxX), rand(BOUNDS.minZ + m(60), BOUNDS.maxZ));
+      }
+    } else this.iceAcc = 0;
+
+    // Land.
+    if (!this.icicles.length) return;
+    this.icicles = this.icicles.filter((ic) => {
+      ic.t += dt;
+      if (ic.t < ic.dur) return true;
+      const R = I.radius;
+      this.fx.ring(ic.x, ic.z, R * 1.3, COLOR.ice, 300, 8);
+      this.fx.ice(ic.x, ic.z, 12, 0.3);
+      this.fx.snow(ic.x, ic.z, 10);
+      this.fx.shake(90, 0.004);
+      sfx.shatter();
+      for (const p of this.players) {
+        if (!p.dead && !p.invulnerable && Math.hypot(p.x - ic.x, p.z - ic.z) <= R + p.r) this.hurtPlayer(p, I.dmg, ic, I.kb);
+      }
+      const c = this.cub;
+      if (!c.down && Math.hypot(c.x - ic.x, c.z - ic.z) <= R + c.r) this.hurtCub(I.dmg, ic, I.kb);
+      for (const e of this.enemies) {
+        if (!e.targetable || e instanceof Boss || Math.hypot(e.x - ic.x, e.z - ic.z) > R + e.r) continue;
+        e.onHit(I.dmg, norm(e.x - ic.x, e.z - ic.z), I.kb, "reflect");
+        this.fx.number({ x: e.x, y: e.y + e.r * 2.6, z: e.z }, I.dmg, false, CSS.ice);
+      }
+      return false;
+    });
   }
 
   private updateShards(dt: number) {

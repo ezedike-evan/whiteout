@@ -3,8 +3,9 @@
 A curse froze the mountain. You are **Lofi**, and at your side is your **Yeti**, a partner that fights with you,
 throws you into the fight, and shouts when the boss is wide open.
 
-An action game for **CLAY Hackathon III** (Lofi the Yeti × Sui). Chapter 1: three waves on a frozen mountain pass,
-then **RIMEJAW, Keeper of the Frozen Pass**.
+An action game for **CLAY Hackathon III** (Lofi the Yeti × Sui). Chapter 1: four waves on a frozen mountain pass
+(the fourth is the **ICEFALL**: icicles rain down, watch the shadows), then **two RIMEJAWs**, Keepers of the
+Frozen Pass, with a horde behind them and icicles still falling.
 
 ![RIMEJAW broken and stunned](docs/media/3d/16-boss-broken-stun.png)
 
@@ -66,7 +67,7 @@ Pause → **CONTROLS**: pick an action and press the new key or button. There ar
 keyboard, each half of the shared keyboard, and controllers. A key that is already used swaps with the old
 one. Changes are saved in the browser. Pause → **EXIT TO TITLE** leaves the run.
 
-Shortcuts: `?boss` jumps to RIMEJAW, `?wave=3` starts at wave 3, `?coop` opens on 2 players, `?fps` shows the frame rate.
+Shortcuts: `?boss` jumps to the RIMEJAWs, `?wave=4` starts at the icefall wave, `?coop` opens on 2 players, `?fps` shows the frame rate.
 
 ## What's in here
 

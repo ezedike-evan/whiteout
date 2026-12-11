@@ -497,6 +497,7 @@ export class Game {
     d.end();
     this.walls.end();
     this.fxRender.drawShards(arena.shards, alpha);
+    this.fxRender.drawIcicles(arena.icicles);
 
     // RIMEJAW waking up bursts the ice in the gate.
     const gate = arena.bossWake < 0 ? 0 : clamp(arena.bossWake / 0.65, 0, 1);

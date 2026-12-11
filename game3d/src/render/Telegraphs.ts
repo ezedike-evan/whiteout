@@ -6,7 +6,7 @@
 import { COLOR, m, TUNE } from "../config";
 import { Boss } from "../sim/Boss";
 import { Enemy } from "../sim/Enemy";
-import { Arena } from "../world/Arena";
+import { Arena, ICEFALL } from "../world/Arena";
 import { ARROW_SHAFT, type Decals, type Walls } from "./Decals";
 
 const EMBER = COLOR.ember;
@@ -60,16 +60,25 @@ export function drawShadows(arena: Arena, decals: Decals, alpha: number) {
 }
 
 export function drawTelegraphs(arena: Arena, decals: Decals, walls: Walls, time: number, alpha: number) {
+  const pulse = 0.86 + 0.14 * Math.sin(time * 17);
+  // Falling icicles: a shadow that darkens and a ring that closes in as it comes down.
+  for (const ic of arena.icicles) {
+    const k = Math.min(1, ic.t / ic.dur);
+    const R = ICEFALL.radius;
+    decals.blob(ic.x, ic.z, R * (0.5 + 0.6 * k), COLOR.night, 0.25 + 0.4 * k, 0.5);
+    decals.ring(ic.x, ic.z, R * (1.8 - 0.8 * k), 0.07, COLOR.ice, 0.35 + 0.5 * k);
+    if (k > 0.7) decals.disc(ic.x, ic.z, R, COLOR.ice, 1, 0.12 * pulse, 0.7, m(4) * LINE);
+  }
+
   // The Cub's healing circle: a faint mint pool with a low glow at its edge, fading out at the end.
   for (const h of arena.heals) {
     const left = TUNE.heal.time - h.t;
     const fade = Math.min(1, h.t / 0.25, left / 0.8);
-    const pulse = 0.85 + 0.15 * Math.sin(time * 5);
-    decals.disc(h.x, h.z, h.r, COLOR.heal, 1, 0.07 * fade * pulse, 0.42 * fade, m(4) * LINE);
+    const glow = 0.85 + 0.15 * Math.sin(time * 5);
+    decals.disc(h.x, h.z, h.r, COLOR.heal, 1, 0.07 * fade * glow, 0.42 * fade, m(4) * LINE);
     decals.ring(h.x, h.z, h.r * (0.25 + 0.7 * ((time * 0.5) % 1)), 0.07, COLOR.heal, 0.22 * fade);
     walls.circle(h.x, h.z, h.r, 0.5, COLOR.heal, 0.15 * fade);
   }
-  const pulse = 0.86 + 0.14 * Math.sin(time * 17);
 
   for (const e of arena.enemies) {
     if (e instanceof Boss) {

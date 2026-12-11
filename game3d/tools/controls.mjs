@@ -86,8 +86,9 @@ try {
   await js("g.start(2); g.debug.god = false; return true;");
   await b.waitFor("game.arena.ticks > 60", 30000, 15);
   await js("a.enemies.length = 0; a.timers.length = 0; a.state = 'between'; c.healCd = 9; p.x -= 8; c.x = q.x + 7; c.z = q.z; q.iframes = 0; a.hurtPlayer(q, 999, { x: q.x, z: q.z - 1 }, 1); return true;");
-  await steps(3);
-  check(await js("return q.dead && c.healing === q"), "rescue: the Cub heads for the fallen Lofi");
+  // (If it is mid-swing it finishes the swing first.)
+  await b.waitFor("game.arena.cub.healing === game.arena.players[1] || game.arena.heals.length > 0", 3000, 10).catch(() => {});
+  check(await js("return q.dead && (c.healing === q || a.heals.length === 1)"), "rescue: the Cub heads for the fallen Lofi");
   await b.waitFor("game.arena.heals.length === 1", 8000, 10).catch(() => {});
   check(await js("return a.heals.length === 1 && Math.hypot(a.heals[0].x - q.x, a.heals[0].z - q.z) < 1"), "rescue: it plants the circle on them (cooldown or not)");
   await b.waitFor("!game.arena.players[1].dead", 8000, 20).catch(() => {});

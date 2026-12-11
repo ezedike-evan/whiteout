@@ -6,7 +6,7 @@ import { COLOR, m, SHARD_LIFT } from "../config";
 import type { At, BurstKind, FxSink, LabelHandle } from "../core/Fx";
 import { backOut, cubicOut, lerp } from "../core/math";
 import type { WorldLabels } from "../ui/contract";
-import type { Shard } from "../world/Arena";
+import { ICEFALL, type Icicle, type Shard } from "../world/Arena";
 import type { Decals } from "./Decals";
 import { Particles } from "./Particles";
 import { G, InstancedProp, mergeParts, OUTLINE, outlineMat } from "./toon";
@@ -51,6 +51,7 @@ const SPIKE_HOLD = 0.6;
 const SPIKE_FADE = 0.26;
 const MAX_SPIKES = 48;
 const MAX_SHARDS = 48;
+const MAX_ICICLES = ICEFALL.max;
 const NO_LABEL: LabelHandle = { remove() {} };
 
 const _m = new THREE.Matrix4();
@@ -73,8 +74,21 @@ export class FxRender implements FxSink {
   private spikeProp: InstancedProp;
   private shardFill: THREE.InstancedMesh;
   private shardHull: THREE.InstancedMesh;
+  private icicleProp: InstancedProp;
 
   constructor() {
+    // Falling icicle: a long crystal hanging point down, with two shorter ones fused to its side.
+    this.icicleProp = new InstancedProp(
+      [
+        // Deep blue so it reads against the pale ice of the pass, with a snow cap where it broke off.
+        { geo: G.cone(0.36, 2.2, 6), color: COLOR.iceDeep, pos: [0, -1.1, 0], rot: [Math.PI, 0, 0], flat: true },
+        { geo: G.cone(0.2, 1.1, 5), color: COLOR.iceArt, pos: [0.27, -0.5, 0.06], rot: [Math.PI, 0, 0.2], flat: true },
+        { geo: G.cone(0.17, 0.9, 5), color: COLOR.ice, pos: [-0.24, -0.42, -0.1], rot: [Math.PI, 0, -0.22], flat: true },
+        { geo: G.cyl(0.42, 0.36, 0.22, 6), color: COLOR.snow, pos: [0, 0.08, 0], flat: true },
+      ],
+      MAX_ICICLES,
+      { outline: OUTLINE.character },
+    );
     // Ice spike cluster, like the 2D `spike` art: a tall middle crystal with two shorter ones.
     this.spikeProp = new InstancedProp(
       [
@@ -99,7 +113,7 @@ export class FxRender implements FxSink {
     this.shardFill.frustumCulled = this.shardHull.frustumCulled = false;
     this.shardFill.count = this.shardHull.count = 0;
 
-    this.group.add(this.particles.group, this.spikeProp.group, this.shardFill, this.shardHull);
+    this.group.add(this.particles.group, this.spikeProp.group, this.shardFill, this.shardHull, this.icicleProp.group);
   }
 
   // ------------------------------------------------------------ FxSink
@@ -240,7 +254,26 @@ export class FxRender implements FxSink {
     }
   }
 
+  /** Icicles: hanging high while their shadow grows, then dropping point first in the last moment. */
+  drawIcicles(icicles: Icicle[]) {
+    const n = Math.min(icicles.length, MAX_ICICLES);
+    for (let i = 0; i < n; i++) {
+      const ic = icicles[i];
+      const fallStart = ic.dur - ICEFALL.fall;
+      const k = ic.t <= fallStart ? 0 : Math.min(1, (ic.t - fallStart) / ICEFALL.fall);
+      // Gravity-like: slow off the top, fast into the ground. A little sway while it hangs.
+      const y = ICEFALL.height * (1 - k * k) + (k === 0 ? 0.15 * Math.sin(ic.t * 9 + i) : 0);
+      _q.setFromAxisAngle(_up, i * 1.7);
+      const grow = Math.min(1, ic.t / 0.2);
+      _m.compose(_p.set(ic.x, y + 2.2, ic.z), _q, _s.set(grow, grow, grow));
+      this.icicleProp.setAt(i, _m);
+    }
+    this.icicleProp.count = n;
+    if (n) this.icicleProp.commit();
+  }
+
   dispose() {
+    this.icicleProp.dispose();
     this.particles.dispose();
     this.spikeProp.dispose();
     this.shardFill.geometry.dispose();
