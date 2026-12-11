@@ -167,8 +167,8 @@ If a step cannot be seen, it is not done. Every milestone ends with a deployed b
 
 | # | Milestone | You can see it | How we test it | Days |
 |---|---|---|---|---|
-| M0 | Live link | The game at a Netlify URL | Open the URL on a second device | 0.5 |
-| M1 | Snow world | `?map`: a large snowy terrain, props, fog, a free-fly camera, a coordinates and fps overlay | Fly to the far edge; fps stays above 40 on the HD 520; screenshot | 2 |
+| M0 | Live link (waiting on the owner to connect the repo in Netlify) | The game at a Netlify URL | Open the URL on a second device | 0.5 |
+| M1 | Snow world (**done 2026-12-11**, `?map`, `node tools/mapcheck.mjs`) | `?map`: a large snowy terrain, props, fog, a free-fly camera, a coordinates and fps overlay | Fly to the far edge; fps stays above 40 on the HD 520; screenshot | 2 |
 | M2 | The truck | `?map`: drive a snow truck (WASD, pad), chase camera plus first person, zoom out and in | Drive in a circle; collide with props; headless drive script ends where expected | 1.5 |
 | M3 | The convoy | A debug box sets the soldier count; trucks appear (10 soldiers each) and follow in a line | Set 25 soldiers, see 3 trucks; they trail the leader through a turn | 1 |
 | M4 | Outposts | Caves pop up at random with tier colors; a debug button spawns or sinks one; they never overlap | Spawn 20, check spacing; clear one, see it sink and a new one rise | 1.5 |

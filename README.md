@@ -67,6 +67,15 @@ Pause → **CONTROLS**: pick an action and press the new key or button. There ar
 keyboard, each half of the shared keyboard, and controllers. A key that is already used swaps with the old
 one. Changes are saved in the browser. Pause → **EXIT TO TITLE** leaves the run.
 
+### The overworld (work in progress)
+
+`?map` opens the new mountain country on its own: a big, closed-in snow land of dunes, ridges, frozen lakes and pine forests,
+ringed by high peaks, with a flat plateau in the middle for the mansion. Fly around: click the view, WASD to move, Space / E up,
+C / Q down, Shift fast, mouse wheel for speed, `F` to walk on the ground, `1`-`5` to jump to a lake, a peak, a forest and the rim,
+`P` to hide the overlay. `?seed=N` makes a different land, `?clean` hides the overlay. Check it with `node tools/mapcheck.mjs`.
+
+![Ridges and a frozen lake](docs/media/map/03-ridges.png)
+
 Shortcuts: `?boss` jumps to the RIMEJAWs, `?wave=4` starts at the icefall wave, `?coop` opens on 2 players, `?fps` shows the frame rate.
 
 ## What's in here
