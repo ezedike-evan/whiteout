@@ -158,6 +158,8 @@ owns on Sui, numbered out of at most 5,555, with one of four powers picked by th
 harder), Quickdraw (archers wait 20% less), Quartermaster (25% more loot) or Medic (half the losses). The power applies to the
 whole game. Contract: `move/whiteout/` (tests: `sui move test`).
 
+![The Commander room](docs/media/map/21-commander.png)
+
 - **One switch for the network:** `VITE_SUI_NETWORK` is `testnet` (the default) or `mainnet`. Contract addresses per network are
   in `game3d/src/chain/deployments.json`. Everything runs on testnet today; free recruiting is closed by default on mainnet.
 - **Fees:** `/api/sponsor` (a Netlify function, `game3d/server/sponsor.mjs`) pays the network fee. It builds the one allowed
