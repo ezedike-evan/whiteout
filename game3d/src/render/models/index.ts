@@ -24,6 +24,14 @@ export const MODELS: ModelSet = {
   lofi: (player = 0) => new LofiModel(player === 1 ? LOFI_P2 : LOFI_P1),
   cub: () => new CubModel(),
   fpArms: () => new FpArmsModel(),
-  enemy: (kind) => (kind === "imp" ? new ImpModel() : kind === "archer" ? new ArcherModel() : new BruteModel()),
+  enemy: (kind) => {
+    if (kind === "imp") return new ImpModel();
+    if (kind === "archer") return new ArcherModel();
+    if (kind === "brute") return new BruteModel();
+    // The Cinder is an imp grown fat on embers (its blast ring is drawn with the telegraphs).
+    const cinder = new ImpModel();
+    cinder.root.scale.setScalar(1.3);
+    return cinder;
+  },
   boss: () => new RimejawModel(),
 };

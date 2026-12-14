@@ -138,7 +138,7 @@ export interface Cine {
 }
 
 /** How much each of Lofi's hits adds to the volley meter. */
-const CHARGE: Partial<Record<HitSource, number>> = { lofi: 0.07, heavy: 0.14, toss: 0.12, slam: 0.18, reflect: 0.2 };
+const CHARGE: Partial<Record<HitSource, number>> = { lofi: 0.07, heavy: 0.14, toss: 0.12, slam: 0.18, reflect: 0.2, blast: 0.1 };
 
 export class Arena implements World {
   readonly fx = new Fx();
@@ -169,8 +169,10 @@ export class Arena implements World {
   }
   /** Whether a boss waits after the last wave. A cave of tier 1-4 has none: clearing the waves wins. */
   hasBoss = true;
+  /** The wave icicles rain through (0-based), or -1 for none; a cave sets its own. */
+  iceWave: number = ICEFALL.wave;
   /** A cave fight: enemies are tougher and hit harder by these factors, and the run ends by going back to the map. */
-  cave: { tier: number; name: string; hpMul: number; dmgMul: number; loot: number } | null = null;
+  cave: { tier: number; name: string; hpMul: number; dmgMul: number; loot: number; twist: string } | null = null;
   /**
    * The convoy's soldiers on the ledges, shooting down (see sim/Bowmen). Empty unless a run brings
    * soldiers: setArchers() fills it, and reset() puts them back for a fresh run.
@@ -358,7 +360,7 @@ export class Arena implements World {
     const first = q.has("boss") ? this.waves.length : clamp(Number(q.get("wave") ?? 1) - 1 || 0, 0, this.waves.length);
     // A cave opens with a camera move in from outside; the first wave comes after it.
     if (this.cave) {
-      this.banner(this.cave.name.toUpperCase(), `TIER ${this.cave.tier} CAVE${this.bowmen.count ? " · YOUR HITS CALL THE ARCHERS" : ""}`, false);
+      this.banner(this.cave.name.toUpperCase(), `TIER ${this.cave.tier} CAVE · ${this.cave.twist || (this.bowmen.count ? "YOUR HITS CALL THE ARCHERS" : "CLEAR IT OUT")}`, false);
       this.cine = { kind: "enter", t: 0, dur: 2.6, locksInput: true };
     }
     this.after(this.cave ? 2.4 : 0.7, () => this.startWave(first));
@@ -385,7 +387,9 @@ export class Arena implements World {
     if (i >= this.waves.length) return this.startBoss();
     this.wave = i;
     this.state = "fight";
-    const sub = i === ICEFALL.wave ? "ICEFALL: watch the shadows" : i === 2 ? "The Brute wakes up" : "";
+    // What is new in this wave, said once.
+    const firstWith = (kind: EnemyKind) => this.waves.findIndex((w) => w.includes(kind)) === i;
+    const sub = i === this.iceWave ? "ICEFALL: watch the shadows" : firstWith("bomber") ? "CINDERS: strike them into the others" : firstWith("brute") ? "The Brute wakes up" : "";
     this.banner(`WAVE ${i + 1}`, sub, false);
     sfx.wave();
     this.waves[i].forEach((kind, n) => this.after(0.25 + n * 0.26, () => this.spawnAt(kind)));
@@ -1035,7 +1039,7 @@ export class Arena implements World {
   get iceRate(): number {
     if (this.state !== "fight" || this.quiet) return 0;
     if (this.bossStage) return this.bosses.some((b) => b.bs !== "intro") ? ICEFALL.bossRate : 0;
-    return this.wave === ICEFALL.wave ? ICEFALL.rate : 0;
+    return this.wave === this.iceWave ? ICEFALL.rate : 0;
   }
 
   /** Drop an icicle here now (tests, and the spawner). */

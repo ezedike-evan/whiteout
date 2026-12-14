@@ -98,6 +98,22 @@ export class CommanderRoom extends Room {
     });
   }
 
+  /** Someone signed in or out (maybe from the account panel): forget what was loaded, then look again. */
+  accountChanged() {
+    this.holding = this.names = null;
+    this.needGas = false;
+    this.checked = false;
+    if (!loadAccount()) {
+      if (this.profile().commander) {
+        this.profile().commander = null;
+        this.changed();
+      }
+      this.redraw();
+      return;
+    }
+    this.check();
+  }
+
   /** Back from the payment page: the Commander arrives a few seconds after the payment does. */
   awaitPurchase() {
     const a = loadAccount();

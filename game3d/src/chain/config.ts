@@ -27,6 +27,8 @@ export interface Account {
 }
 
 const KEY = "whiteout.account";
+/** Fired on the window when someone signs in or out. */
+export const ACCOUNT_EVENT = "whiteout-account";
 
 export function loadAccount(): Account | null {
   try {
@@ -44,4 +46,5 @@ export function saveAccount(a: Account | null) {
   } catch {
     /* storage blocked: the account is recovered from the passkey next time */
   }
+  window.dispatchEvent(new Event(ACCOUNT_EVENT));
 }

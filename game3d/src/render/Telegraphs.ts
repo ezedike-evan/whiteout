@@ -107,6 +107,20 @@ export function drawTelegraphs(arena: Arena, decals: Decals, walls: Walls, time:
       drawBoss(e, decals, walls, pulse, alpha);
       continue;
     }
+    if (e.kind === "bomber" && e.state !== "spawn" && e.state !== "dying") {
+      // Once a Cinder's fuse is lit, a ring fills out to the reach of the blast.
+      const lit = e.state === "windup";
+      const beat = 0.5 + 0.5 * Math.sin(e.t * 34);
+      const x = e.renderX(alpha);
+      const z = e.renderZ(alpha);
+      if (lit) {
+        const R = Enemy.BLAST_RADIUS;
+        const k = Math.min(1, e.t / (e.primed ? TUNE.enemy.bomber.shortFuse : TUNE.enemy.bomber.fuse));
+        decals.disc(x, z, R, EMBER, k, 0.14 + 0.18 * beat, 0.85, m(4) * LINE);
+        walls.circle(x, z, R, 0.6, EMBER, 0.14 + 0.3 * k);
+      }
+      continue;
+    }
     if (e.state !== "windup") continue;
     const x = e.renderX(alpha);
     const z = e.renderZ(alpha);

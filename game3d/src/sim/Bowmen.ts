@@ -273,6 +273,8 @@ export class Bowmen<T extends BowTarget = BowTarget> {
         const n = b.id * VOLLEY.waves + b.left;
         const r = VOLLEY.radius * Math.sqrt(((n * 7) % 31) / 31);
         const a = n * 2.39996;
+        // An arrow with nobody to shoot says so, rather than repeating the last shot's reason.
+        b.reason = "volley";
         this.loose(b, { x: at.x + Math.cos(a) * r, z: at.z + Math.sin(a) * r, vx: 0, vz: 0, r: 0, hp: 1, targetable: true } as T, VOLLEY.damageMul);
         b.last = null;
       }

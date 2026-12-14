@@ -121,7 +121,10 @@ freed); `X` leaves a cave you have arrived at. This is the seat the Jarvis agent
 
 **Inside the cave.** When the convoy arrives a prompt says `ENTER`. Going in loads the fight (`?cave=1` to `?cave=5` opens one
 directly): the camera glides in from the mouth, then the waves come. The tier sets everything: tier 1 is one wave of four imps,
-each tier above adds a wave and tougher, harder-hitting enemies (up to x1.8 health and x1.35 damage), the light turns to the tier's
+each tier above adds a wave and tougher, harder-hitting enemies (up to x1.8 health and x1.35 damage). Each cave past the first
+has something of its own: ice falls from the roof in Cold Hollow; Ember Pit brings **Cinders**, which run at Lofi, light a fuse
+and burst, hurting everyone near (strike one down and it still goes off a moment later, where the blow sent it, so it can be
+bowled into its own side); Red Maw and The Deep have both (`node tools/cindercheck.mjs`), the light turns to the tier's
 colour, tier 5 ends with the two bosses, and the better caves pay more loot (40, 80, 140, 220, 400). Win and you go back to the map
 with the convoy where you left it, the cave sinks, a new one rises and the loot is counted. Lose or retreat (Esc, exit) and the cave
 stands. This reuses the existing arena fight.
@@ -157,7 +160,8 @@ convoy never drops below 10. Soldiers come back only by recruiting. All of it is
 ![The vault: loot and the last fights](docs/media/map/20-base-vault.png)
 
 **Sui.** An account is a face, fingerprint or security key (a passkey): no password, seed phrase or wallet app, and the fee is
-paid for the player. Everything runs on testnet today. Contracts: `move/whiteout/` (tests: `sui move test`).
+paid for the player. Sign in or make an account from the panel on the first screen and on the map, or play as a guest.
+Everything runs on testnet today. Contracts: `move/whiteout/` (tests: `sui move test`).
 
 - **Yeti Commanders** (the lodge's Commander room). An object the player owns, numbered out of at most 5,555, with one of four
   powers picked by the chain's randomness: Marksman (arrows hit 25% harder), Quickdraw (the volley fills 25% faster), Quartermaster

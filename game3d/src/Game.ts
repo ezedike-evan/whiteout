@@ -32,6 +32,7 @@ import { caveSpec, TIER_COLOR, type CaveSpec } from "./sim/CaveSpec";
 import { loadCampaign } from "./map/Campaign";
 import { Arena } from "./world/Arena";
 import type { CreateLevel, Level } from "./world/levelTypes";
+import { AccountPanel } from "./ui/account";
 
 const q = new URLSearchParams(location.search);
 
@@ -93,6 +94,7 @@ export class Game {
   /** Title screen choice: 1 or 2 players. */
   players: 1 | 2 = savedPlayers();
   /** Title screen step: choosing 1 / 2 players, or (2 players) each player joining on their own device. */
+  private readonly account: AccountPanel;
   titlePhase: "pick" | "join" = "pick";
   /** 2 players: the device each player joined with (kept for restarts, cleared on exit to title). */
   joined: [Dev | null, Dev | null] = [null, null];
@@ -189,6 +191,9 @@ export class Game {
         this.jarvisView.toggle();
       }
     });
+
+    // Sign in with a passkey from the first screen.
+    this.account = new AccountPanel(16);
 
     this.ui = createUI(uiRoot, {
       settings: () => this.settings,
@@ -612,6 +617,7 @@ export class Game {
 
     this.fillHud();
     this.ui.update(real, this.hud);
+    this.account.show(this.screen === "title");
     music.setMood(this.mood());
     music.setPaused(this.paused);
     this.meter(real);

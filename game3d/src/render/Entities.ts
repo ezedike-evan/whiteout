@@ -92,7 +92,7 @@ export class Entities {
       let foe = this.foes.get(e);
       if (!foe) {
         const boss = e instanceof Boss;
-        foe = { model: boss ? this.models.boss() : this.models.enemy(e.kind as "imp" | "archer" | "brute"), boss };
+        foe = { model: boss ? this.models.boss() : this.models.enemy(e.kind as Exclude<typeof e.kind, "boss">), boss };
         this.foes.set(e, foe);
         this.group.add(foe.model.root);
       }

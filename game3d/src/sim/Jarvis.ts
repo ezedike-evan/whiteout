@@ -20,7 +20,7 @@ export interface JarvisTarget extends BowTarget {
 }
 
 /** How hard each kind hits in one blow (HP). Anything else counts as DEFAULT_THREAT. */
-export const THREAT: Record<string, number> = { imp: 12, archer: 10, brute: 22, boss: 30 };
+export const THREAT: Record<string, number> = { imp: 12, archer: 10, brute: 22, bomber: 20, boss: 30 };
 export const DEFAULT_THREAT = 12;
 
 export const JARVIS = {

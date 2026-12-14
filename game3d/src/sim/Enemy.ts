@@ -11,7 +11,7 @@ import type { HitSource, World } from "./World";
 export type { EnemyKind } from "./views";
 
 /** Sources strong enough to stagger a poised enemy (the Brute). */
-const BREAKS_POISE: HitSource[] = ["heavy", "slam", "toss", "reflect"];
+const BREAKS_POISE: HitSource[] = ["heavy", "slam", "toss", "reflect", "blast"];
 /** Turn rate (radians per second). 3D only. */
 const TURN = 9;
 
@@ -24,6 +24,8 @@ export class Enemy extends Actor implements EnemyView {
   protected dealt = false;
   private strafe = simRandom() < 0.5 ? 1 : -1;
   poise: boolean;
+  /** A Cinder that has been struck down: it can't be hit again and bursts where it slides to. */
+  primed = false;
 
   constructor(
     world: World,
@@ -43,7 +45,7 @@ export class Enemy extends Actor implements EnemyView {
   }
 
   get targetable() {
-    return this.state !== "spawn" && this.state !== "dying" && !this.dead;
+    return this.state !== "spawn" && this.state !== "dying" && !this.primed && !this.dead;
   }
 
   /** Who to go after: the nearest Lofi, unless the Cub is much closer. */
@@ -61,6 +63,13 @@ export class Enemy extends Actor implements EnemyView {
     this.vx += (dir.x * kb * k) / this.mass;
     this.vz += (dir.z * kb * k) / this.mass;
     this.flash = HIT_FLASH;
+    if (this.hp <= 0 && this.kind === "bomber") {
+      // Struck down, it still goes off: a moment later, wherever the blow sent it.
+      this.primed = true;
+      this.state = "windup";
+      this.t = 0;
+      return;
+    }
     if (this.hp <= 0) {
       this.state = "dying";
       this.t = 0;
@@ -123,6 +132,7 @@ export class Enemy extends Actor implements EnemyView {
       default:
         if (this.kind === "imp") this.updateImp(dt);
         else if (this.kind === "archer") this.updateArcher(dt);
+        else if (this.kind === "bomber") this.updateBomber(dt);
         else this.updateBrute(dt);
     }
     this.integrate(dt);
@@ -249,6 +259,53 @@ export class Enemy extends Actor implements EnemyView {
   aimDir(): Vec {
     const d = norm(this.lockPoint.x - this.x, this.lockPoint.z - this.z);
     return d.x || d.z ? d : { x: Math.cos(this.heading), z: Math.sin(this.heading) };
+  }
+
+  // Cinder: rushes in, lights its fuse, bursts.
+  private updateBomber(dt: number) {
+    const C = TUNE.enemy.bomber;
+    const tg = this.pickTarget();
+    if (this.state === "chase") {
+      this.chaseTo(tg.x, tg.z, C.speed, dt);
+      // It glows in slow pulses, so it is never mistaken for an imp.
+      this.warn = Math.floor(this.t * 5) % 2 === 0 ? COLOR.ember : null;
+      if (dist(this, tg) < C.fuseRange) {
+        this.state = "windup";
+        this.t = 0;
+        sfx.telegraph();
+      }
+    } else if (this.state === "windup") {
+      const fuse = this.primed ? C.shortFuse : C.fuse;
+      const k = Math.min(1, this.t / fuse);
+      this.friction(dt, m(this.primed ? 900 : 1800));
+      this.warn = this.flicker();
+      this.sx = this.sy = 1 + 0.45 * k;
+      if (this.t >= fuse) this.burst();
+    }
+  }
+
+  /** Radius of a Cinder's blast on the ground. */
+  static readonly BLAST_RADIUS = TUNE.enemy.bomber.blastRadius;
+
+  private burst() {
+    const C = TUNE.enemy.bomber;
+    const R = Enemy.BLAST_RADIUS;
+    const fx = this.world.fx;
+    // Gone first, so the blast does not count itself.
+    this.state = "dying";
+    this.t = 0;
+    this.warn = null;
+    this.primed = false;
+    this.hp = 0;
+    fx.ring(this.x, this.z, R, COLOR.ember, 320, 16);
+    fx.ember(this.x, this.z, 40, R * 0.6);
+    fx.shake(220, 0.014);
+    sfx.slam();
+    const inside = (a: Actor) => dist(a, this) <= R + a.r;
+    const c = this.world.cub;
+    for (const p of this.world.players) if (!p.dead && !p.invulnerable && inside(p)) this.world.hurtPlayer(p, C.dmg, this, C.kb);
+    if (!c.down && inside(c)) this.world.hurtCub(C.dmg, this, C.kb);
+    this.world.strike({ x: this.x, z: this.z, reach: R, dmg: C.blastDmg, kb: C.kb, source: "blast" });
   }
 
   // Brute: slow, poised, giant telegraphed slam.

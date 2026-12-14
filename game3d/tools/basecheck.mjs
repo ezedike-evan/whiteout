@@ -161,8 +161,8 @@ await b.evalJs("map.base.close(); 0");
 const clearTime = async (level) => {
   await b.goto(`${URL}/?cave=1&noauto&archers=6&archerlevel=${level}`);
   await b.waitFor("window.game?.ready && game.arena.ticks > 100", 120000);
-  await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; game.debug.speed = 8; const c = game.cub; c.x = c.px = 40; c.z = c.pz = 26; c.down = true; return true; })()`);
-  await b.evalJs(`(() => { let next = 0; window.__call = setInterval(() => { game.cub.down = true; const a = game.arena, e = a.enemies.find((x) => x.targetable); if (e && !a.bowmen.area && a.elapsed >= next) { next = a.elapsed + 6; game.player.lock = e; a.charge = 1; game.input.inject("volley"); } }, 20); return true; })()`);
+  await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; game.debug.speed = 8; const c = game.cub; c.x = c.px = 40; c.z = c.pz = 26; c.state = "down"; return true; })()`);
+  await b.evalJs(`(() => { let next = 0; window.__call = setInterval(() => { game.cub.state = "down"; game.cub.t = 0; const a = game.arena, e = a.enemies.find((x) => x.targetable); if (e && !a.bowmen.area && a.elapsed >= next) { next = a.elapsed + 6; game.player.lock = e; a.charge = 1; game.input.inject("volley"); } }, 20); return true; })()`);
   await b.waitFor(`game.arena.state === "won" || game.arena.elapsed > 200`, 200000);
   await b.evalJs(`clearInterval(window.__call)`);
   return b.evalJs(`game.arena.state === "won" ? game.arena.elapsed : 999`);

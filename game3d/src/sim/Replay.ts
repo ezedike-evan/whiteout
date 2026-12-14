@@ -15,7 +15,7 @@ import { BOWMEN } from "./Bowmen";
 import { caveSpec } from "./CaveSpec";
 import { archerStats, ECON } from "./Economy";
 
-export const RULES = 2;
+export const RULES = 3;
 /** Ten minutes at 60 steps a second; no fight needs more. */
 export const MAX_TICKS = 36000;
 
@@ -46,7 +46,8 @@ export function setupArena(arena: Arena, s: RunSetup) {
   const c = caveSpec(s.tier);
   arena.waves = c.waves;
   arena.hasBoss = c.boss;
-  arena.cave = { tier: c.tier, name: c.name, hpMul: c.hpMul, dmgMul: c.dmgMul, loot: c.loot };
+  arena.iceWave = c.iceWave;
+  arena.cave = { tier: c.tier, name: c.name, hpMul: c.hpMul, dmgMul: c.dmgMul, loot: c.loot, twist: c.twist };
   const a = archerStats(s.level, s.power);
   if (s.soldiers > 0) arena.setArchers(s.soldiers, BOWMEN.cooldown * a.cooldownMul, a.damageMul);
 }

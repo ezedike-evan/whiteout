@@ -102,7 +102,7 @@ export interface CubView extends ActorView {
 
 // ---------------------------------------------------------------- enemies
 
-export type EnemyKind = "imp" | "archer" | "brute" | "boss";
+export type EnemyKind = "imp" | "archer" | "brute" | "bomber" | "boss";
 export type EnemyState = "spawn" | "chase" | "windup" | "act" | "recover" | "stagger" | "dying";
 
 export interface EnemyView extends ActorView {

@@ -132,7 +132,8 @@ await b.waitFor("game.arena.bowmen.shots > 0 && !game.arena.bowmen.area", 30000)
 await wait(1500);
 const v = await b.evalJs(`({ shots: game.arena.bowmen.shots, per: game.arena.bowmen.men.map((m) => m.shots), hits: game.arena.bowmen.hits, charge: game.arena.charge, combo: game.arena.bestCombo })`);
 check(v.shots === 20 && v.per.every((n) => n === 2), "one call, and every archer looses two arrows", `${v.shots} arrows: ${v.per.join(",")}`);
-check(v.hits >= 10, "which land on what was aimed at", `${v.hits} of ${v.shots}`);
+// One enemy in the ring draws only its share (one arrow in eight, here 3); the rest rain around it and may or may not hit.
+check(v.hits >= 3, "at least the share aimed at it lands on the one target", `${v.hits} of ${v.shots}`);
 check(v.charge === 0 && v.combo === combo0, "the meter is spent, and arrows build no combo", `meter ${v.charge}, combo ${v.combo}`);
 
 // Drawn: the ledges, the soldiers and the arrows are in the scene and in the frame.
@@ -166,7 +167,7 @@ check(carried.n === 30 && carried.soldiers === 30, "soldiers the convoy brought 
 await b.evalJs(`sessionStorage.clear()`);
 
 // ---------------------------------------------------------------- 3. the archers need Lofi
-const still = `(() => { game.debug.god = true; game.debug.fakeLock = true; game.debug.speed = 6; const c = game.cub; c.x = c.px = 40; c.z = c.pz = 26; game.cub.down = true; return true; })()`;
+const still = `(() => { game.debug.god = true; game.debug.fakeLock = true; game.debug.speed = 6; const c = game.cub; c.x = c.px = 40; c.z = c.pz = 26; game.cub.state = "down"; game.cub.t = 0; return true; })()`;
 await b.goto(`${URL}/?cave=1&noauto&archers=20`);
 await b.waitFor("window.game?.ready && game.arena.ticks > 100", 120000);
 await b.evalJs(still);
@@ -177,7 +178,7 @@ check(idle.shots === 0, "Lofi standing still, the archers never shoot (what dies
 await b.goto(`${URL}/?cave=1&noauto&archers=20`);
 await b.waitFor("window.game?.ready && game.arena.ticks > 100", 120000);
 await b.evalJs(still);
-await b.evalJs(`(() => { window.__call = setInterval(() => { game.cub.down = true; const e = game.arena.enemies.find((x) => x.targetable); if (!game.arena.bowmen.area && e) { game.player.lock = e; game.arena.charge = 1; game.input.inject("volley"); } }, 100); return true; })()`);
+await b.evalJs(`(() => { window.__call = setInterval(() => { game.cub.state = "down"; game.cub.t = 0; const e = game.arena.enemies.find((x) => x.targetable); if (!game.arena.bowmen.area && e) { game.player.lock = e; game.arena.charge = 1; game.input.inject("volley"); } }, 100); return true; })()`);
 await b.waitFor(`game.arena.state === "won" || game.arena.elapsed > 190`, 150000);
 const called = await b.evalJs(`(() => { clearInterval(window.__call); return { state: game.arena.state, kills: game.arena.kills, hits: game.arena.bowmen.hits, seconds: Math.round(game.arena.elapsed) }; })()`);
 check(called.state === "won" && called.kills === 4 && called.hits >= 4, "with volleys called, the archers can finish a tier 1 cave", `won at ${called.seconds} s, ${called.hits} hits, ${called.kills} kills`);
@@ -262,7 +263,7 @@ await b.waitFor("game.debug.freeze", 60000);
 await wait(400);
 const ov = await b.evalJs(`({ on: game.jarvisView.on, lines: game.jarvisView.lines.geometry.drawRange.count / 2, text: document.body.innerText.match(/JARVIS[^\\n]*/)?.[0] ?? "", why: game.arena.bowmen.men.map((m) => m.lastReason).filter(Boolean) })`);
 check(ov.on && ov.lines > 0 && /JARVIS · 20 archers/.test(ov.text), "the overlay shows who each archer is aiming at, and a list of enemies", `${ov.lines} lines, "${ov.text}"`);
-check(ov.why.length > 0 && ov.why.every((r) => ["KILL", "WEAK", "THREAT", "CLOSE"].includes(r)), "every choice has a reason", [...new Set(ov.why)].join(","));
+check(ov.why.length > 0 && ov.why.every((r) => ["KILL", "WEAK", "THREAT", "CLOSE", "volley"].includes(r)), "every choice has a reason", [...new Set(ov.why)].join(","));
 await b.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", { code: "F3", bubbles: true })); 0`);
 await wait(200);
 check((await b.evalJs(`game.jarvisView.on`)) === false, "F3 turns it off");

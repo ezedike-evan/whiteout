@@ -122,6 +122,8 @@ export const TUNE = {
     archer: { hp: 26, speed: m(150), radius: m(22), mass: 1, keepMin: m(330), keepMax: m(500), windup: 0.75, cd: 2.3, shardSpeed: m(580), dmg: 10 },
     // speed, radius, slamRange, slamRadius, kb: meters (2D px / 64)
     brute: { hp: 150, speed: m(98), radius: m(44), mass: 4, slamRange: m(170), windup: 0.95, slamRadius: m(160), dmg: 22, kb: m(620), recover: 1.0 },
+    // The Cinder: runs at Lofi, lights a fuse and bursts. Its blast hurts everyone near, its own side included.
+    bomber: { hp: 20, speed: m(225), radius: m(26), mass: 0.9, fuseRange: m(95), fuse: 0.9, shortFuse: 0.45, blastRadius: m(150), dmg: 20, blastDmg: 55, kb: m(600) },
     // speed, radius: meters (2D px / 64)
     boss: { hp: 820, speed: m(115), radius: m(62), mass: 14 },
   },
@@ -143,7 +145,7 @@ export const TUNE = {
     roar: { time: 1.4, push: m(900) },
     /** Break meter: hit it hard enough and it falls, stunned and open. */
     breakMax: 100,
-    breakGain: { lofi: 3, heavy: 20, cub: 1.5, toss: 14, slam: 32, reflect: 22, arrow: 1 },
+    breakGain: { lofi: 3, heavy: 20, cub: 1.5, toss: 14, slam: 32, reflect: 22, arrow: 1, blast: 16 },
     breakDecay: 6,
     stun: 3.4,
     stunDmgMul: 1.5,

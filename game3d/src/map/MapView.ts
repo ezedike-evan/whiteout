@@ -22,6 +22,8 @@ import { clearCampaign, loadCampaign, saveCampaign, takeCaveResult } from "./Cam
 import { BaseView } from "./BaseView";
 import { applyResult, archerStats, casualties, ECON, newProfile, recruit, sanitize, upgrade, type Profile } from "../sim/Economy";
 import { loadProfile, profileOff, saveProfile } from "./Profile";
+import { ACCOUNT_EVENT, loadAccount } from "../chain/config";
+import { AccountPanel } from "../ui/account";
 import { createOutpostView, tierColor, tierCss, type OutpostView } from "./OutpostModel";
 import { MAP, Terrain, type Biome } from "./Terrain";
 import { WHEEL, WHEEL_POS, createTruckView, type TruckView } from "./TruckModel";
@@ -45,6 +47,7 @@ interface Place {
 }
 
 export class MapView {
+  private account?: AccountPanel;
   ready = false;
   readonly stage: Stage;
   readonly terrain: Terrain;
@@ -228,6 +231,11 @@ export class MapView {
       this.base.toggle();
     });
     this.base = new BaseView(root, () => this.profile);
+    // The account panel sits under the loot and the BASE button. A signed-in player gets their Commander straight away.
+    this.account = new AccountPanel(104);
+    if (new URLSearchParams(location.search).has("clean")) this.account.show(false);
+    window.addEventListener(ACCOUNT_EVENT, () => this.base.room.accountChanged());
+    if (loadAccount()) queueMicrotask(() => this.base.room.accountChanged());
     this.base.onChange = () => {
       // Recruits join the convoy at once; training shows in the next cave.
       if (this.convoy.soldiers !== this.profile.soldiers) {
@@ -1436,6 +1444,7 @@ export class MapView {
 
   /** Screenshots: nothing on screen but the game's loot count and messages. */
   clean(on: boolean) {
+    this.account?.show(!on);
     this.shotMode = on;
     this.setOverlay(false);
     this.overlay.style.display = on ? "none" : "block";
