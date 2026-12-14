@@ -10,12 +10,14 @@ export type Network = "testnet" | "mainnet";
 export interface Deployment {
   packageId: string;
   collectionId: string;
+  recordsId: string;
 }
 
 export const NETWORK: Network = import.meta.env.VITE_SUI_NETWORK === "mainnet" ? "mainnet" : "testnet";
 export const DEPLOYMENT: Deployment | null = (deployments as Record<Network, Deployment | null>)[NETWORK];
 export const RPC = `https://fullnode.${NETWORK}.sui.io:443`;
-export const SPONSOR_URL = "/api/sponsor";
+/** The game's server routes (server/api.ts). */
+export const API = "/api";
 
 /** The player's account as remembered in this browser. Only public things: the key never leaves their device. */
 export interface Account {

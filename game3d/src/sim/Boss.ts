@@ -2,7 +2,7 @@
 // Telegraphs are not drawn here: src/render/Telegraphs.ts reads bs / t / aim / leap / spikes.
 
 import { ARENA, COLOR, CSS, ELLIPSE_TO_CIRCLE, HIT_FLASH, m, TUNE } from "../config";
-import { angleDiff, clamp, dist, norm, rand, type Vec } from "../core/math";
+import { angleDiff, clamp, dist, norm, type Vec, simRand, simRandom } from "../core/math";
 import { sfx } from "../core/Sfx";
 import { BOUNDS } from "../world/layout";
 import type { Actor } from "./Actor";
@@ -109,7 +109,7 @@ export class Boss extends Enemy implements BossView {
     this.vz += (dir.z * kb * k) / this.mass;
     // The arena shows the base number; show the stun bonus on top.
     // (2D: 190 px up, 29 px above the base number at r * 2.6. Kept as a pair.)
-    if (real > dmg) this.world.fx.number({ x: this.x + rand(-m(30), m(30)), y: this.r * 2.6 + m(29), z: this.z }, real - dmg, false, CSS.gold);
+    if (real > dmg) this.world.fx.number({ x: this.x + simRand(-m(30), m(30)), y: this.r * 2.6 + m(29), z: this.z }, real - dmg, false, CSS.gold);
 
     if (this.hp <= 0) {
       this.hp = 0;
@@ -230,7 +230,7 @@ export class Boss extends Enemy implements BossView {
     // Rises out of the ice, then roars.
     this.sy = clamp(this.t / 0.8, 0.01, 1);
     this.sx = 1.25 - 0.25 * this.sy;
-    if (this.t > 0.2 && this.t < 0.8 && Math.random() < 0.4) this.world.fx.snow(this.x + rand(-m(60), m(60)) * TALL, this.z + rand(-m(40), m(40)), 3);
+    if (this.t > 0.2 && this.t < 0.8 && simRandom() < 0.4) this.world.fx.snow(this.x + simRand(-m(60), m(60)) * TALL, this.z + simRand(-m(40), m(40)), 3);
     if (this.t >= 1.3 && this.fired === 0) {
       this.fired = 1;
       this.roarBlast(false);
@@ -280,7 +280,7 @@ export class Boss extends Enemy implements BossView {
           ];
     const pool = opts.filter(([a, w]) => w > 0 && a !== this.lastAttack);
     const total = pool.reduce((s, [, w]) => s + w, 0);
-    let r = Math.random() * total;
+    let r = simRandom() * total;
     let choice: Attack = pool[0][0];
     for (const [a, w] of pool) {
       r -= w;
@@ -576,7 +576,7 @@ export class Boss extends Enemy implements BossView {
     if (this.fired === 0) {
       this.fired = 1;
       this.warn = null;
-      const off = rand(0, Math.PI * 2);
+      const off = simRand(0, Math.PI * 2);
       for (let i = 0; i < R.count; i++) {
         if (i % 4 === 0) continue; // gaps to slip through
         const a = off + (i / R.count) * Math.PI * 2;
@@ -599,7 +599,7 @@ export class Boss extends Enemy implements BossView {
       this.world.banner(this.phase === 3 ? "IT'S FURIOUS" : "IT'S ANGRY", this.phase === 3 ? "Faster attacks. Stay moving." : "Watch the ground.", false);
       const n = this.phase === 2 ? 2 : 3;
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + rand(-0.3, 0.3);
+        const a = (i / n) * Math.PI * 2 + simRand(-0.3, 0.3);
         const x = clamp(this.x + Math.cos(a) * m(280), BOUNDS.minX + m(60), BOUNDS.maxX - m(60));
         const z = clamp(this.z + Math.sin(a) * m(200), ARENA.margin + m(100), BOUNDS.maxZ - m(40));
         this.world.summon("imp", x, z);
@@ -640,7 +640,7 @@ export class Boss extends Enemy implements BossView {
     if (this.starT <= 0) {
       this.starT = 0.18;
       // Not scaled by TALL: the collapsed model's head hangs at about this height.
-      this.world.fx.ice(this.x + rand(-m(50), m(50)), this.z + rand(-m(30), m(30)), 2, m(170));
+      this.world.fx.ice(this.x + simRand(-m(50), m(50)), this.z + simRand(-m(30), m(30)), 2, m(170));
     }
     if (this.t >= B.stun) {
       this.breakMeter = 0;
@@ -656,8 +656,8 @@ export class Boss extends Enemy implements BossView {
     this.warn = Math.floor(this.t * 12) % 2 === 0 ? COLOR.ember : null;
     if (this.dyingFx <= 0) {
       this.dyingFx = 0.12;
-      fx.ember(this.x + rand(-m(70), m(70)), this.z + rand(-m(40), m(40)), 8, rand(m(30), m(170)) * TALL);
-      fx.ice(this.x + rand(-m(70), m(70)), this.z + rand(-m(40), m(40)), 4, rand(m(30), m(170)) * TALL);
+      fx.ember(this.x + simRand(-m(70), m(70)), this.z + simRand(-m(40), m(40)), 8, simRand(m(30), m(170)) * TALL);
+      fx.ice(this.x + simRand(-m(70), m(70)), this.z + simRand(-m(40), m(40)), 4, simRand(m(30), m(170)) * TALL);
       sfx.shatter();
     }
     if (this.t >= 1.8 && !this.dead) {

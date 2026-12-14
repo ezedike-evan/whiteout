@@ -2,7 +2,7 @@
 // Telegraphs are not drawn here: src/render/Telegraphs.ts reads state / t / lockDir / lockPoint.
 
 import { COLOR, ELLIPSE_TO_CIRCLE, HIT_FLASH, m, TUNE } from "../config";
-import { dist, norm, rand, type Vec } from "../core/math";
+import { dist, norm, type Vec, simRand, simRandom } from "../core/math";
 import { sfx } from "../core/Sfx";
 import { Actor } from "./Actor";
 import type { EnemyKind, EnemyState, EnemyView } from "./views";
@@ -18,11 +18,11 @@ const TURN = 9;
 export class Enemy extends Actor implements EnemyView {
   state: EnemyState = "spawn";
   t = 0;
-  protected cd = rand(0.4, 1.2);
+  protected cd = simRand(0.4, 1.2);
   lockDir: Vec = { x: 1, z: 0 };
   lockPoint: Vec = { x: 0, z: 0 };
   protected dealt = false;
-  private strafe = Math.random() < 0.5 ? 1 : -1;
+  private strafe = simRandom() < 0.5 ? 1 : -1;
   poise: boolean;
 
   constructor(
@@ -196,7 +196,7 @@ export class Enemy extends Actor implements EnemyView {
       this.sx = this.sy = 1;
       if (this.t >= I.recover) {
         this.state = "chase";
-        this.cd = rand(0.3, 0.9);
+        this.cd = simRand(0.3, 0.9);
       }
     }
   }
@@ -211,7 +211,7 @@ export class Enemy extends Actor implements EnemyView {
       if (d < A.keepMin) this.chaseTo(this.x + away.x * m(100), this.z + away.z * m(100), A.speed, dt);
       else if (d > A.keepMax) this.chaseTo(p.x, p.z, A.speed, dt);
       else {
-        if (Math.random() < dt * 0.4) this.strafe *= -1;
+        if (simRandom() < dt * 0.4) this.strafe *= -1;
         this.chaseTo(this.x - away.z * m(100) * this.strafe, this.z + away.x * m(100) * this.strafe, A.speed * 0.6, dt);
       }
       // It always looks at Lofi, even while backing off or strafing.
@@ -240,7 +240,7 @@ export class Enemy extends Actor implements EnemyView {
       this.friction(dt, m(1400));
       if (this.t > 0.4) {
         this.state = "chase";
-        this.cd = A.cd + rand(-0.4, 0.4);
+        this.cd = A.cd + simRand(-0.4, 0.4);
       }
     }
   }
@@ -285,7 +285,7 @@ export class Enemy extends Actor implements EnemyView {
       if (this.t >= B.recover) {
         this.state = "chase";
         this.t = 0;
-        this.cd = rand(0.8, 1.6);
+        this.cd = simRand(0.8, 1.6);
       }
     }
   }

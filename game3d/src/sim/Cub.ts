@@ -2,7 +2,7 @@
 
 import { COLOR, CSS, HIT_FLASH, m, TUNE } from "../config";
 import type { LabelHandle } from "../core/Fx";
-import { dirOf, dist, norm, pick, type Vec } from "../core/math";
+import { dirOf, dist, norm, type Vec, simPick } from "../core/math";
 import { sfx } from "../core/Sfx";
 import { Actor } from "./Actor";
 import type { Enemy } from "./Enemy";
@@ -74,7 +74,7 @@ export class Cub extends Actor implements CubView {
 
   bark(kind: keyof typeof LINES, force = false) {
     if (!force && this.sayCd > 0) return;
-    this.say(pick(LINES[kind]), kind === "down" ? CSS.ice : CSS.gold);
+    this.say(simPick(LINES[kind]), kind === "down" ? CSS.ice : CSS.gold);
   }
 
   /** Show a speech bubble. (Text only: speech was tried in 2D and removed.) */

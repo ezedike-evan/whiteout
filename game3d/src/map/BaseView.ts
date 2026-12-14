@@ -1,5 +1,5 @@
-// The base screen (M10): Lofi's lodge with four rooms. The mansion trains the archers, the vault shows the loot and the last
-// fights, the barracks recruits soldiers, and the commander room (CommanderRoom.ts) is where a Yeti Commander joins. It reads and changes a Profile (see sim/Economy.ts) and tells the map when something
+// The base screen (M10): Lofi's lodge with five rooms. The mansion trains the archers, the vault shows the loot and the last
+// fights, the barracks recruits soldiers, the commander room (CommanderRoom.ts) is where a Yeti Commander joins, and the record room (RecordRoom.ts) keeps what Lofi and Jarvis have done. It reads and changes a Profile (see sim/Economy.ts) and tells the map when something
 // changed; it knows nothing about the 3D scene.
 //
 // Look: the game's own HUD (Lilita One, dark navy panel, gold as the one accent, one corner radius of 12 px). Gold buttons carry
@@ -9,13 +9,15 @@ import { archerStats, ECON, recruit, trucksFor, upgrade, upgradeCost, type Profi
 import { BOWMEN } from "../sim/Bowmen";
 import { ARCHER_SLOTS } from "../world/layout";
 import { CommanderRoom } from "./CommanderRoom";
+import { RecordRoom } from "./RecordRoom";
 
-type Tab = "mansion" | "vault" | "barracks" | "commander";
+type Tab = "mansion" | "vault" | "barracks" | "commander" | "record";
 const TABS: { id: Tab; label: string }[] = [
   { id: "mansion", label: "MANSION" },
   { id: "vault", label: "VAULT" },
   { id: "barracks", label: "BARRACKS" },
   { id: "commander", label: "COMMANDER" },
+  { id: "record", label: "RECORD" },
 ];
 
 const CSS = `
@@ -64,6 +66,7 @@ export class BaseView {
   private card = document.createElement("div");
   private msg = "";
   readonly room: CommanderRoom;
+  readonly records: RecordRoom;
   /** Called after the profile changed (spent, recruited, trained), so the map can save and update the convoy. */
   onChange: () => void = () => {};
 
@@ -75,6 +78,12 @@ export class BaseView {
       this.profile,
       () => this.onChange(),
       () => this.refresh(),
+    );
+    this.records = new RecordRoom(
+      this.profile,
+      () => this.onChange(),
+      () => this.refresh(),
+      () => this.open("commander"),
     );
     const css = document.createElement("style");
     css.textContent = CSS;
@@ -176,6 +185,8 @@ export class BaseView {
         ${runs}`;
     } else if (this.tab === "commander") {
       body = this.room.html();
+    } else if (this.tab === "record") {
+      body = this.records.html();
     } else {
       const full = p.soldiers + ECON.recruitBatch > ECON.maxSoldiers;
       const act = full ? this.button("BARRACKS FULL", "none", false) : p.loot >= ECON.recruitCost ? this.button(`RECRUIT ${ECON.recruitBatch} FOR ${ECON.recruitCost} LOOT`, "recruit", true) : this.button(`NEED ${ECON.recruitCost - p.loot} MORE LOOT`, "recruit", false);
@@ -199,6 +210,7 @@ export class BaseView {
     this.card.querySelector('[data-act="train"]')?.addEventListener("click", () => this.train());
     this.card.querySelector('[data-act="recruit"]')?.addEventListener("click", () => this.recruit());
     if (this.tab === "commander") this.room.bind(this.card);
+    if (this.tab === "record") this.records.bind(this.card);
     this.card.querySelector('[data-act="close"]')?.addEventListener("click", () => this.close());
   }
 }

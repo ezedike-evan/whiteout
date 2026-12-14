@@ -152,22 +152,37 @@ convoy never drops below 10. Soldiers come back only by recruiting. All of it is
 ![The mansion: archer training](docs/media/map/19-base-mansion.png)
 ![The vault: loot and the last fights](docs/media/map/20-base-vault.png)
 
-**Yeti Commanders (on Sui).** The lodge's fourth room. A player makes an account with their face, fingerprint or security key
-(a passkey), with no password, seed phrase or wallet app, and recruits one free Commander. A Commander is an object the player
-owns on Sui, numbered out of at most 5,555, with one of four powers picked by the chain's randomness: Marksman (arrows hit 25%
-harder), Quickdraw (archers wait 20% less), Quartermaster (25% more loot) or Medic (half the losses). The power applies to the
-whole game. Contract: `move/whiteout/` (tests: `sui move test`).
+**Sui.** An account is a face, fingerprint or security key (a passkey): no password, seed phrase or wallet app, and the fee is
+paid for the player. Everything runs on testnet today. Contracts: `move/whiteout/` (tests: `sui move test`).
+
+- **Yeti Commanders** (the lodge's Commander room). An object the player owns, numbered out of at most 5,555, with one of four
+  powers picked by the chain's randomness: Marksman (arrows hit 25% harder), Quickdraw (archers wait 20% less), Quartermaster
+  (25% more loot) or Medic (half the losses). One free per account on testnet; a card payment can mint one too.
+- **Mystic Yetis.** A holder of the existing mainnet collection can have their own Yeti lead instead: the wallet signs a
+  message (nothing moves), and the Yeti's number decides its power.
+- **Fights on record** (the Record room). The fight's simulation is deterministic, so the browser keeps the seed and every
+  input, and the server plays the whole fight again before it signs the result. The chain accepts that signature once and
+  adds it to the player's own **Lofi** and **Jarvis** objects: fights, caves cleared, snowbeasts, Jarvis's rank. Neither can
+  be traded.
+- **Base backup.** The base (loot, soldiers, archer level) can be kept on the player's Lofi and restored on another device.
 
 ![The Commander room](docs/media/map/21-commander.png)
+![The Record room](docs/media/map/22-record.png)
+
+What the check does not cover: the server replays the fight, but takes the size of the army from the player's browser (held
+within the game's limits), and it does not stop a bot, or someone picking a lucky seed, from farming easy caves.
 
 - **One switch for the network:** `VITE_SUI_NETWORK` is `testnet` (the default) or `mainnet`. Contract addresses per network are
-  in `game3d/src/chain/deployments.json`. Everything runs on testnet today; free recruiting is closed by default on mainnet.
-- **Fees:** `/api/sponsor` (a Netlify function, `game3d/server/sponsor.mjs`) pays the network fee. It builds the one allowed
-  transaction itself and never signs anything a browser sends. It needs `SUI_SPONSOR_KEY` in the Netlify site's environment
-  variables; without it, the game shows the player how to pay the fee with free test coins.
+  in `game3d/src/chain/deployments.json`; mainnet is not published yet. Free recruiting starts closed there.
+- **Server:** `game3d/server/api.ts`, run by a Netlify function and by the dev server, under `/api`. It builds every
+  transaction itself and never signs one a browser sends. It needs `SUI_SPONSOR_KEY` in the site's environment variables.
+  Without it, free recruiting still works with the player paying the fee in test coins, but records, backups and card payments
+  are off. Card payments also need the three `STRIPE_*` variables in `game3d/.env.example`.
 - **A passkey belongs to its web address.** Accounts made on one domain do not work on another, so the final domain has to be
   chosen before real players sign up on mainnet.
-- **Publishing:** `node tools/sui-faucet.mjs` then `node tools/sui-publish.mjs` (in `game3d/`). Checks: `node tools/suicheck.mjs`.
+- **Publishing:** `node tools/sui-faucet.mjs` then `node tools/sui-publish.mjs` (in `game3d/`).
+- **Checks:** `node tools/replaycheck.mjs` (fights replay exactly), `node tools/suicheck.mjs` (testnet: account, mint, records,
+  restore, card mint), `node tools/yeticheck.mjs` (Mystic Yetis).
 
 **The whole loop.** `node tools/loop.mjs` plays it through with no shortcuts: from a fresh map the convoy drives itself to a cave, goes
 in, Lofi (a bot) and the archers win the fight, back on the map the cave has sunk, the loot is counted and a new cave rises; three
@@ -191,7 +206,7 @@ Shortcuts: `?boss` jumps to the RIMEJAWs, `?wave=4` starts at the icefall wave, 
 |---|---|
 | `game3d/` | The game: 3D, Three.js + TypeScript + Vite. Every model and animation is built in code. |
 | `game/` | The original 2D version (Phaser), kept as the gameplay reference. `npm run dev` → http://localhost:5199 |
-| `move/` | The Sui contract for Yeti Commanders. |
+| `move/` | The Sui contracts: Commanders, and the Lofi and Jarvis records. |
 | `docs/` | Game design, the 3D build spec, screenshots. |
 | `tools/` | Small headless-browser helper used for testing. |
 

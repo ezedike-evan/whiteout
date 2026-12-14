@@ -3,7 +3,7 @@ module whiteout::commander_tests;
 
 use sui::random::{Self, Random};
 use sui::test_scenario::{Self as ts, Scenario};
-use whiteout::commander::{Self, AdminCap, Collection, Commander};
+use whiteout::commander::{Self, AdminCap, MinterCap, Collection, Commander};
 
 const ADMIN: address = @0xA;
 const PLAYER: address = @0xB;
@@ -81,21 +81,35 @@ fun nothing_beyond_5555() {
     s.end();
 }
 
-#[test]
-fun the_admin_can_mint_to_a_buyer_while_recruiting_is_closed() {
-    let mut s = setup(false);
+fun buy(s: &mut Scenario, order: vector<u8>) {
     s.next_tx(ADMIN);
-    let cap = s.take_from_sender<AdminCap>();
+    let cap = s.take_from_sender<MinterCap>();
     let mut c = s.take_shared<Collection>();
     let r = s.take_shared<Random>();
-    commander::recruit_for(&cap, &mut c, PLAYER, &r, s.ctx());
-    commander::recruit_for(&cap, &mut c, PLAYER, &r, s.ctx());
-    assert!(c.minted() == 2);
+    commander::recruit_paid(&cap, &mut c, order, PLAYER, &r, s.ctx());
     ts::return_shared(r);
     ts::return_shared(c);
     s.return_to_sender(cap);
+}
+
+#[test]
+fun a_buyer_is_minted_to_while_recruiting_is_closed() {
+    let mut s = setup(false);
+    buy(&mut s, b"order-1");
+    buy(&mut s, b"order-2");
     s.next_tx(PLAYER);
+    let c = s.take_shared<Collection>();
+    assert!(c.minted() == 2);
+    ts::return_shared(c);
     let one = s.take_from_sender<Commander>();
     s.return_to_sender(one);
+    s.end();
+}
+
+#[test, expected_failure(abort_code = 3, location = whiteout::commander)]
+fun one_order_mints_once() {
+    let mut s = setup(false);
+    buy(&mut s, b"order-1");
+    buy(&mut s, b"order-1");
     s.end();
 }

@@ -170,6 +170,12 @@ export class MapView {
     if (this.shotMode) this.setOverlay(false);
     this.buildHud(ui);
     this.resume(q);
+    // Back from a card payment (`?map&bought`): open the Commander room and wait for it to be minted.
+    if (q.has("bought")) {
+      this.base.open("commander");
+      void this.base.room.awaitPurchase();
+      history.replaceState(null, "", "?map");
+    }
 
     // Compile every shader before the first frame so there is no hitch.
     this.stage.renderer.compile(scene, this.camera);

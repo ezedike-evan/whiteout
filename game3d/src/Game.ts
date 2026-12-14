@@ -17,6 +17,8 @@ import { Decals, Walls } from "./render/Decals";
 import { BowmenRender } from "./render/BowmenRender";
 import { JarvisOverlay } from "./render/JarvisOverlay";
 import { BOWMEN, closestToFocus } from "./sim/Bowmen";
+import { Recorder, RULES, setupArena, startRun, type RunSetup } from "./sim/Replay";
+import { saveRun } from "./chain/runs";
 import { archerStats } from "./sim/Economy";
 import { loadProfile } from "./map/Profile";
 import { jarvis, rank, scoreTarget } from "./sim/Jarvis";
@@ -66,6 +68,10 @@ export class Game {
   readonly arena: Arena;
   /** ?cave=1..5: this run is the inside of a cave from the map (tougher with the tier), and it ends by going back there. */
   readonly cave: CaveSpec | null = q.has("cave") ? caveSpec(Number(q.get("cave")) || 1) : null;
+  private recorder: Recorder | null = null;
+  private setup: RunSetup | null = null;
+  /** The fight's numbers at the moment it was won or lost: the archers keep shooting afterwards. */
+  private decided: { kills: number; seconds: number } | null = null;
   readonly level: Level;
   readonly entities: Entities;
   readonly decals = new Decals();
@@ -143,22 +149,24 @@ export class Game {
 
     this.input = new Input(canvas);
     this.input.bindings = this.bindings;
-    this.arena = new Arena(this.input, this.rig);
+    // A cave fight is recorded so it can be checked and put on record later (sim/Replay.ts).
+    this.recorder = this.cave ? new Recorder(this.rig) : null;
+    this.arena = new Arena(this.input, this.recorder ?? this.rig);
+    // A cave is set up by the same function the replay uses, from the army that walked in.
+    const base = this.cave ? loadProfile() : null;
     if (this.cave) {
-      const c = this.cave;
-      this.arena.waves = c.waves;
-      this.arena.hasBoss = c.boss;
-      this.arena.cave = { tier: c.tier, name: c.name, hpMul: c.hpMul, dmgMul: c.dmgMul, loot: c.loot };
-      this.tintForCave(c.tier);
+      this.setup = { seed: 0, tier: this.cave.tier, soldiers: loadCampaign()?.soldiers ?? 0, level: base!.level, power: base!.commander?.power ?? null };
+      setupArena(this.arena, this.setup);
+      this.tintForCave(this.cave.tier);
     }
     // Soldiers on the ledges: ?archers=N, else (in a cave) the convoy's soldiers, else none. ?cooldown=S sets the seconds between shots.
-    const soldiers = q.has("archers") ? Number(q.get("archers")) || 0 : this.cave ? (loadCampaign()?.soldiers ?? 0) : 0;
+    const soldiers = q.has("archers") ? Number(q.get("archers")) || 0 : (this.setup?.soldiers ?? 0);
     // ?targeting=nearest: the archers use the plain "closest to Lofi" chooser instead of Jarvis (to compare).
     if (q.get("targeting") === "nearest") this.arena.bowmen.choose = closestToFocus;
     // Archer level: ?archerlevel=N, else the one trained at the base (a cave opened from the map), else 1. The Commander's power applies too.
-    const base = this.cave ? loadProfile() : null;
     const level = archerStats(q.has("archerlevel") ? Number(q.get("archerlevel")) || 1 : (base?.level ?? 1), base?.commander?.power);
-    if (soldiers > 0) this.arena.setArchers(soldiers, (Number(q.get("cooldown")) || BOWMEN.cooldown) * level.cooldownMul, level.damageMul);
+    const overridden = q.has("archers") || q.has("archerlevel") || q.has("cooldown");
+    if (this.setup ? overridden : soldiers > 0) this.arena.setArchers(soldiers, (Number(q.get("cooldown")) || BOWMEN.cooldown) * level.cooldownMul, level.damageMul);
     this.arena.fx.sink = this.fxRender;
     // The title shows both Lofis when 2 players was the last choice.
     if (this.players === 2) this.arena.setCoop(true);
@@ -329,7 +337,10 @@ export class Game {
     sfx.unlock();
     music.unlock();
     sfx.wave();
-    this.arena.begin();
+    if (this.recorder && !coop) {
+      this.recorder.clear(crypto.getRandomValues(new Uint32Array(1))[0]);
+      startRun(this.arena, this.recorder.seed);
+    } else this.arena.begin();
     // 2 players: the camera turns on its own, so the mouse is never captured.
     this.input.wantLock = !coop;
     if (!coop && this.input.device === "kbm") this.input.requestLock();
@@ -393,7 +404,7 @@ export class Game {
     if (!c) return null;
     const st = this.arena.state;
     const result = st === "won" ? "won" : st === "lost" ? "lost" : "retreat";
-    return { tier: c.tier, result, kills: this.arena.kills, seconds: Math.round(this.arena.elapsed), loot: result === "won" ? c.loot : 0 };
+    return { tier: c.tier, result, kills: this.decided?.kills ?? this.arena.kills, seconds: this.decided?.seconds ?? Math.round(this.arena.elapsed), loot: result === "won" ? c.loot : 0 };
   }
 
   /** Back to the map, with the result saved for it to pick up. */
@@ -402,6 +413,7 @@ export class Game {
     if (!r) return;
     try {
       sessionStorage.setItem("whiteout.caveResult", JSON.stringify(r));
+      if (this.recorder && !this.coop && r.result !== "retreat") saveRun({ rules: RULES, setup: { ...this.setup!, seed: this.recorder.seed }, inputs: this.recorder.encode(), tier: r.tier, result: r.result });
     } catch {
       /* storage blocked: the map just sees a retreat */
     }
@@ -462,7 +474,8 @@ export class Game {
     }
     if (acts[0].camera) this.setCamMode(this.settings.camMode === "third" ? "first" : "third");
     if (this.debug.god) for (const p of this.arena.players) p.iframes = 9999;
-    this.arena.tick(acts);
+    this.arena.tick(this.recorder && !this.coop && !this.decided ? this.recorder.next(acts[0]) : acts);
+    if (this.cave && !this.decided && (this.arena.state === "won" || this.arena.state === "lost")) this.decided = { kills: this.arena.kills, seconds: Math.round(this.arena.elapsed) };
     if (this.arena.wantsRestart) {
       if (this.cave) {
         if (!this.leaving) this.leaveCave();

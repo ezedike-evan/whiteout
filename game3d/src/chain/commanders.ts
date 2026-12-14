@@ -6,7 +6,7 @@ import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { BrowserPasskeyProvider, findCommonPublicKey, PasskeyKeypair } from "@mysten/sui/keypairs/passkey";
 import { Transaction } from "@mysten/sui/transactions";
 import { fromBase64, toBase64 } from "@mysten/sui/utils";
-import { DEPLOYMENT, NETWORK, RPC, saveAccount, SPONSOR_URL, type Account } from "./config";
+import { API, DEPLOYMENT, NETWORK, RPC, saveAccount, type Account } from "./config";
 
 export interface Owned {
   number: number;
@@ -18,7 +18,7 @@ export class NeedGas extends Error {
   override name = "NeedGas";
 }
 
-const client = new SuiGrpcClient({ network: NETWORK, baseUrl: RPC });
+export const client = new SuiGrpcClient({ network: NETWORK, baseUrl: RPC });
 /** Enough for one recruit when the player pays their own fee (in MIST; 1 SUI is 1e9). */
 const OWN_GAS = 20_000_000n;
 
@@ -68,42 +68,65 @@ export async function recruitOpen(): Promise<boolean> {
   return object.json?.free_recruiting === true;
 }
 
-const target = () => `${DEPLOYMENT!.packageId}::commander::recruit`;
+const inPackage = (name: string) => `${DEPLOYMENT!.packageId}::${name}`;
 
-/** Never sign a server's bytes blind: they must be exactly one recruit call, sent by this account. */
-function checkSponsored(bytes: Uint8Array, address: string) {
-  const d = Transaction.from(bytes).getData();
-  const call = d.commands.length === 1 ? d.commands[0].MoveCall : undefined;
-  if (d.sender !== address || !call || `${call.package}::${call.module}::${call.function}` !== target() || d.gasData.owner === address) {
-    throw new Error("The server sent an unexpected request. Nothing was signed.");
-  }
+/** A transaction the server prepared and will pay the fee for. */
+export interface Sponsored {
+  bytes: string;
+  signature: string;
 }
 
-async function sponsored(address: string): Promise<{ bytes: Uint8Array; signature: string } | null> {
-  const res = await fetch(SPONSOR_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address }) }).catch(() => null);
-  if (!res?.ok || !res.headers.get("content-type")?.includes("json")) return null;
-  const body = await res.json();
-  return { bytes: fromBase64(body.bytes), signature: body.signature };
+/** Ask a server route. `error` is the server's own sentence when it says no; status 0 means no server answered. */
+export async function ask<T>(route: string, body?: unknown): Promise<{ status: number; data?: T; error?: string }> {
+  const res = await fetch(`${API}/${route}`, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  if (!res?.headers.get("content-type")?.includes("json")) return { status: 0 };
+  const data = await res.json();
+  return res.ok ? { status: res.status, data } : { status: res.status, error: String(data.error ?? "") };
+}
+
+/**
+ * Sign a server's transaction with the player's passkey and send it. Never blind: it must be exactly one call to one of
+ * `allowed`, sent by this account, with somebody else paying the fee (so nothing of the player's can be spent on it).
+ */
+export async function sendSponsored(a: Account, help: Sponsored, allowed: string[]) {
+  const bytes = fromBase64(help.bytes);
+  const d = Transaction.from(bytes).getData();
+  const call = d.commands.length === 1 ? d.commands[0].MoveCall : undefined;
+  if (d.sender !== a.address || !call || !allowed.map(inPackage).includes(`${call.package}::${call.module}::${call.function}`) || d.gasData.owner === a.address) {
+    throw new Error("The server sent an unexpected request. Nothing was signed.");
+  }
+  const { signature } = await keypairOf(a).signTransaction(bytes);
+  await finish(await client.executeTransaction({ transaction: bytes, signatures: [signature, help.signature] }));
+}
+
+async function finish(result: { $kind: string; Transaction?: { digest: string } }) {
+  if (!result.Transaction) throw new Error("The network turned that down. Try again in a moment.");
+  await client.waitForTransaction({ digest: result.Transaction.digest });
 }
 
 /** Recruit this account's free Commander. The sponsor pays the fee if it can; otherwise the account does. */
 export async function recruitCommander(a: Account): Promise<Owned[]> {
   if (!DEPLOYMENT) throw new Error("Commanders are not open yet.");
-  const kp = keypairOf(a);
-  const help = await sponsored(a.address);
-  let result;
-  if (help) {
-    checkSponsored(help.bytes, a.address);
-    const { signature } = await kp.signTransaction(help.bytes);
-    result = await client.executeTransaction({ transaction: help.bytes, signatures: [signature, help.signature] });
-  } else {
+  const help = await ask<Sponsored>("sponsor", { address: a.address });
+  if (help.data) await sendSponsored(a, help.data, ["commander::recruit"]);
+  else {
     const { balance } = await client.getBalance({ owner: a.address });
     if (BigInt(balance.balance) < OWN_GAS) throw new NeedGas("no gas");
     const tx = new Transaction();
-    tx.moveCall({ target: target(), arguments: [tx.object(DEPLOYMENT.collectionId), tx.object.random()] });
-    result = await kp.signAndExecuteTransaction({ transaction: tx, client });
+    tx.moveCall({ target: inPackage("commander::recruit"), arguments: [tx.object(DEPLOYMENT.collectionId), tx.object.random()] });
+    await finish(await keypairOf(a).signAndExecuteTransaction({ transaction: tx, client }));
   }
-  if (result.$kind !== "Transaction") throw new Error("The network turned that down. Try again in a moment.");
-  await client.waitForTransaction({ digest: result.Transaction.digest });
   return owned(a.address);
+}
+
+/** The price of a Commander by card, in US cents, or null while buying is not set up. */
+export async function cardPrice(): Promise<number | null> {
+  return (await ask<{ cents: number | null }>("checkout")).data?.cents ?? null;
+}
+
+/** Start a card payment; returns the payment page to go to. */
+export async function buyByCard(a: Account): Promise<string> {
+  const r = await ask<{ url: string }>("checkout", { address: a.address });
+  if (!r.data) throw new Error(r.error || "The payment service did not answer.");
+  return r.data.url;
 }

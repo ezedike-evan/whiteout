@@ -1,7 +1,7 @@
 // What the base is for (M10): loot comes in from caves and is spent on more soldiers and better archers; soldiers are lost in
 // fights. Pure functions on a plain Profile, so every number here is easy to test and nothing depends on the browser.
 
-import { buffsOf, POWERS } from "./Commander";
+import { buffsOf, POWERS, type YetiProof } from "./Commander";
 
 export const ECON = {
   startSoldiers: 30,
@@ -43,8 +43,8 @@ export interface Profile {
   earned: number;
   lost: number;
   log: LogEntry[];
-  /** The Commander leading the convoy, copied from the chain (`net` says which), or null. */
-  commander: { number: number; power: number; net: string } | null;
+  /** The Commander leading the convoy, copied from the chain (`net` says which), or null. `yeti` when it is a Mystic Yeti. */
+  commander: { number: number; power: number; net: string; yeti?: YetiProof } | null;
 }
 
 export function newProfile(): Profile {
@@ -134,5 +134,8 @@ export function sanitize(x: unknown): Profile {
 
 function commanderFrom(x: unknown): Profile["commander"] {
   const c = x as Profile["commander"];
-  return c && Number.isInteger(c.number) && c.number > 0 && Number.isInteger(c.power) && !!POWERS[c.power] && typeof c.net === "string" ? { number: c.number, power: c.power, net: c.net } : null;
+  if (!c || !Number.isInteger(c.number) || c.number <= 0 || !Number.isInteger(c.power) || !POWERS[c.power] || typeof c.net !== "string") return null;
+  const y = c.yeti;
+  const yeti = y && typeof y.id === "string" && typeof y.wallet === "string" && typeof y.signature === "string" ? { yeti: { id: y.id, wallet: y.wallet, signature: y.signature } } : {};
+  return { number: c.number, power: c.power, net: c.net, ...yeti };
 }

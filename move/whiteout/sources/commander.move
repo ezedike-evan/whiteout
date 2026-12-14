@@ -4,7 +4,8 @@
 /// Two ways in:
 ///  - `recruit`: the player mints one for themselves. Only works while the admin has opened free recruiting (test
 ///    networks); it is closed when the package is published, so publishing to mainnet does not give any away.
-///  - `recruit_for`: the admin mints one to a player, for a paid checkout handled off chain.
+///  - `recruit_paid`: the holder of the MinterCap (the checkout server) mints one to a buyer. Each payment has an order
+///    id that can be used once, so a payment provider sending its notice twice cannot mint twice.
 module whiteout::commander;
 
 use sui::event;
@@ -20,6 +21,7 @@ const POWERS: u8 = 4;
 const ESoldOut: u64 = 0;
 const EClosed: u64 = 1;
 const EAlreadyRecruited: u64 = 2;
+const EOrderUsed: u64 = 3;
 
 public struct COMMANDER has drop {}
 
@@ -35,9 +37,15 @@ public struct Collection has key {
     minted: u64,
     free_recruiting: bool,
     recruited: Table<address, bool>,
+    orders: Table<vector<u8>, bool>,
 }
 
 public struct AdminCap has key, store {
+    id: UID,
+}
+
+/// Allows paid minting and nothing else.
+public struct MinterCap has key, store {
     id: UID,
 }
 
@@ -53,11 +61,13 @@ fun init(otw: COMMANDER, ctx: &mut TxContext) {
     let publisher = package::claim(otw, ctx);
     transfer::public_transfer(publisher, ctx.sender());
     transfer::public_transfer(AdminCap { id: object::new(ctx) }, ctx.sender());
+    transfer::public_transfer(MinterCap { id: object::new(ctx) }, ctx.sender());
     transfer::share_object(Collection {
         id: object::new(ctx),
         minted: 0,
         free_recruiting: false,
         recruited: table::new(ctx),
+        orders: table::new(ctx),
     });
 }
 
@@ -76,8 +86,10 @@ entry fun recruit(collection: &mut Collection, r: &Random, ctx: &mut TxContext) 
     mint(collection, owner, r, ctx);
 }
 
-/// The admin mints a Commander to a player (after a checkout). No limit per address.
-entry fun recruit_for(_: &AdminCap, collection: &mut Collection, owner: address, r: &Random, ctx: &mut TxContext) {
+/// Mint a Commander to someone who paid for it. No limit per address; one mint per order id.
+entry fun recruit_paid(_: &MinterCap, collection: &mut Collection, order: vector<u8>, owner: address, r: &Random, ctx: &mut TxContext) {
+    assert!(!collection.orders.contains(order), EOrderUsed);
+    collection.orders.add(order, true);
     mint(collection, owner, r, ctx);
 }
 

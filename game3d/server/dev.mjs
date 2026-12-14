@@ -1,38 +1,46 @@
-// /api/sponsor on the local dev server, so recruiting works without deploying. Reads SUI_SPONSOR_KEY, or the fee key
-// that tools/sui-publish.mjs made in ~/.config/whiteout-deploy.
+// The /api routes on the local dev server, so everything works without deploying. Settings come from the environment or
+// game3d/.env; without SUI_SPONSOR_KEY it uses the fee key that tools/sui-publish.mjs made in ~/.config/whiteout-deploy.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { sponsorRecruit } from "./sponsor.mjs";
+import { loadEnv } from "vite";
 
 export function sponsorDev() {
-  let network = "testnet";
+  let env = {};
   return {
-    name: "whiteout-sponsor",
+    name: "whiteout-api",
     apply: "serve",
     configResolved(config) {
-      if (config.env.VITE_SUI_NETWORK === "mainnet") network = "mainnet";
+      env = { ...loadEnv(config.mode, config.envDir || config.root, ""), ...process.env };
+      const network = env.VITE_SUI_NETWORK === "mainnet" ? "mainnet" : "testnet";
+      const file = join(homedir(), ".config", "whiteout-deploy", `${network}-sponsor.key`);
+      if (!env.SUI_SPONSOR_KEY && existsSync(file)) env.SUI_SPONSOR_KEY = readFileSync(file, "utf8").trim();
     },
     configureServer(server) {
-      server.middlewares.use("/api/sponsor", async (req, res) => {
-        const send = (status, body) => {
-          res.statusCode = status;
-          res.setHeader("content-type", "application/json");
-          res.end(JSON.stringify(body));
-        };
-        if (req.method !== "POST") return send(405, { error: "POST only" });
-        let raw = "";
-        for await (const chunk of req) {
-          raw += chunk;
-          if (raw.length > 1000) return send(413, { error: "too big" });
-        }
-        const file = join(homedir(), ".config", "whiteout-deploy", `${network}-sponsor.key`);
-        const secretKey = process.env.SUI_SPONSOR_KEY ?? (existsSync(file) ? readFileSync(file, "utf8").trim() : undefined);
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url?.startsWith("/api/")) return next();
         try {
-          const r = await sponsorRecruit(JSON.parse(raw).address, { network, secretKey });
-          send(r.status, r.body);
-        } catch {
-          send(400, { error: "bad request" });
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of req) {
+            size += chunk.length;
+            if (size > 1_000_000) throw new Error("too big");
+            chunks.push(chunk);
+          }
+          const { handle } = await server.ssrLoadModule("/server/api.ts");
+          const request = new Request(`http://${req.headers.host}${req.url}`, {
+            method: req.method,
+            headers: req.headers,
+            body: req.method === "GET" || req.method === "HEAD" ? undefined : Buffer.concat(chunks),
+          });
+          const out = await handle(request, env);
+          res.statusCode = out.status;
+          res.setHeader("content-type", out.headers.get("content-type") ?? "application/json");
+          res.end(await out.text());
+        } catch (e) {
+          server.config.logger.error(String(e.stack ?? e));
+          res.statusCode = 500;
+          res.end('{"error":"server error"}');
         }
       });
     },

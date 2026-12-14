@@ -30,6 +30,24 @@ export function approach(v: number, target: number, step: number): number {
 export const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
 export const pick = <T>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
+// ---- the fight's own dice ----
+// Everything that decides how a fight goes draws from this seeded stream, so the same seed and the same inputs give the
+// same fight in the browser and on the server that checks it (sim/Replay.ts). Drawing code keeps using rand / pick.
+let simState = (Math.random() * 2 ** 32) >>> 0;
+export function seedSim(seed: number) {
+  simState = seed >>> 0;
+}
+/** 0 <= x < 1 (mulberry32). */
+export function simRandom(): number {
+  simState = (simState + 0x6d2b79f5) >>> 0;
+  let t = simState;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export const simRand = (lo: number, hi: number) => lo + simRandom() * (hi - lo);
+export const simPick = <T>(arr: readonly T[]): T => arr[Math.floor(simRandom() * arr.length)];
+
 // ---- 3D additions ----
 
 /** Ground angle of a direction: the same convention as the 2D game's atan2(y, x). */

@@ -19,3 +19,13 @@ export const POWERS: { name: string; does: string; buffs: Partial<Buffs> }[] = [
 ];
 
 export const buffsOf = (power: number | null | undefined): Buffs => ({ ...NONE, ...(power == null ? {} : POWERS[power]?.buffs) });
+
+/** A Mystic Yeti brings the power its number gives it, so every one of the 5,555 has a fixed one. */
+export const yetiPower = (number: number) => number % POWERS.length;
+
+/** What shows that a Mystic Yeti is the player's: its id, the wallet holding it, and that wallet's signature. */
+export interface YetiProof {
+  id: string;
+  wallet: string;
+  signature: string;
+}

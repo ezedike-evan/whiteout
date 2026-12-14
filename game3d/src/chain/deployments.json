@@ -1,7 +1,8 @@
 {
   "testnet": {
-    "packageId": "0x05e1d9e680b86a4ef4f3300339039e817fd1841133e25b25c505940a524a7069",
-    "collectionId": "0xacbdf778f96d9f62085946d5132ac7a65f42fa46cb7b20b27817e14f4cbe4804"
+    "packageId": "0xc27138927656f82b9ffe65e66165332bb89e6db9fbb3cf713ea813e78f77252f",
+    "collectionId": "0x69c7c4d1c143a64c4d078e5d74b6b7443ba8d58b4b4c33a899df7916be11af22",
+    "recordsId": "0x2ab5db1bc1853cdf45a866380f003620041149965da4d37d2fb9b8425fc4d8bd"
   },
   "mainnet": null
 }

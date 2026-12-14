@@ -5,51 +5,52 @@
 import { DEPLOYMENT, loadAccount, NETWORK, saveAccount } from "../chain/config";
 import type { Owned } from "../chain/commanders";
 import type { Profile } from "../sim/Economy";
-import { POWERS } from "../sim/Commander";
+import { POWERS, yetiPower } from "../sim/Commander";
+import type { Holding } from "../chain/wallet";
+import { Room } from "./Room";
 
 const chain = () => import("../chain/commanders");
+const wallets = () => import("../chain/wallet");
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export class CommanderRoom {
-  private busy = "";
-  private msg = "";
+export class CommanderRoom extends Room {
   private needGas = false;
   private checked = false;
   /** Is free recruiting open? Null until the chain has answered. */
   private free: boolean | null = null;
+  /** Card price in cents, when buying is set up. */
+  private cents: number | null = null;
+  /** Choosing a Mystic Yeti: the wallets found, then what the chosen one holds. */
+  private names: string[] | null = null;
+  private holding: Holding | null = null;
 
   constructor(
     private profile: () => Profile,
     /** The Commander changed: save it and let the game use it. */
     private changed: () => void,
-    private redraw: () => void,
-  ) {}
+    redraw: () => void,
+  ) {
+    super(redraw);
+  }
 
   /** Make the saved Commander match the chain's answer. */
   private take(list: Owned[]) {
+    // A Mystic Yeti the player picked stays until they drop it.
+    if (this.profile().commander?.yeti) return;
     const c = list[0] ? { number: list[0].number, power: list[0].power, net: NETWORK } : null;
     if (JSON.stringify(c) === JSON.stringify(this.profile().commander)) return;
     this.profile().commander = c;
     this.changed();
   }
 
-  /** Run one slow step with a waiting message, and turn any failure into a plain sentence. */
-  private async run(waiting: string, step: () => Promise<void>) {
-    if (this.busy) return;
-    this.busy = waiting;
-    this.msg = "";
-    this.needGas = false;
-    this.redraw();
-    try {
-      await step();
-    } catch (e) {
-      const err = e as Error;
-      if (err.name === "NotAllowedError") this.msg = "The face or fingerprint check was closed. Press the button to try again.";
-      else if (err.name === "NeedGas") this.needGas = true;
-      else this.msg = `That did not work: ${err.message.slice(0, 160)}`;
-    }
-    this.busy = "";
-    this.redraw();
+  protected override run(waiting: string, step: () => Promise<void>) {
+    if (!this.busy) this.needGas = false;
+    return super.run(waiting, step);
+  }
+
+  protected override failed(err: Error) {
+    if (err.name === "NeedGas") this.needGas = true;
+    else super.failed(err);
   }
 
   /** Once per visit, ask the chain what this account really owns. */
@@ -63,8 +64,9 @@ export class CommanderRoom {
   /** What the chain says: the Commander this account owns, and whether a free one can be had. */
   private async load(address: string) {
     const c = await chain();
-    const [list, free] = await Promise.all([c.owned(address), c.recruitOpen()]);
+    const [list, free, cents] = await Promise.all([c.owned(address), c.recruitOpen(), c.cardPrice()]);
     this.free = free;
+    this.cents = cents;
     this.take(list);
   }
 
@@ -88,8 +90,82 @@ export class CommanderRoom {
     });
   }
 
+  private buy() {
+    const a = loadAccount();
+    if (!a) return;
+    return this.run("Opening the payment page...", async () => {
+      location.assign(await (await chain()).buyByCard(a));
+    });
+  }
+
+  /** Back from the payment page: the Commander arrives a few seconds after the payment does. */
+  awaitPurchase() {
+    const a = loadAccount();
+    if (!a) return Promise.resolve();
+    this.checked = true;
+    return this.run("Payment received. Your Commander is on the way...", async () => {
+      for (let i = 0; i < 20; i++) {
+        await this.load(a.address);
+        if (this.profile().commander) return;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      this.msg = "It has not arrived yet. Look again in a few minutes.";
+    });
+  }
+
+  private findWallets() {
+    return this.run("Looking for your wallet...", async () => {
+      this.holding = null;
+      this.names = (await wallets()).walletNames();
+      if (!this.names.length) this.msg = "No Sui wallet found in this browser. Install one (Slush, for example), then try again.";
+    });
+  }
+
+  private useWallet(name: string) {
+    const a = loadAccount();
+    if (!a) return;
+    return this.run("Approve the request in your wallet. It only signs a message: nothing moves.", async () => {
+      this.holding = await (await wallets()).readHolding(name, a.address);
+      this.names = null;
+      if (!this.holding.yetis.length) this.msg = `No Mystic Yeti found in the wallet ending ${this.holding.wallet.slice(-4)}.`;
+    });
+  }
+
+  private pick(id: string) {
+    const h = this.holding;
+    const y = h?.yetis.find((x) => x.id === id);
+    if (!h || !y) return;
+    this.profile().commander = { number: y.number, power: yetiPower(y.number), net: NETWORK, yeti: { id: y.id, wallet: h.wallet, signature: h.signature } };
+    this.holding = null;
+    this.msg = `Mystic Yeti #${y.number} now leads the convoy.`;
+    this.changed();
+    this.redraw();
+  }
+
+  private dropYeti() {
+    this.profile().commander = null;
+    this.changed();
+    this.checked = false;
+    this.redraw();
+  }
+
+  private yetiChoices(using: boolean) {
+    const off = this.off;
+    if (using) return `<div class="row"><button class="alt" data-cmd="drop" ${off}>STOP USING THIS YETI</button></div>`;
+    if (this.holding?.yetis.length) {
+      return `<div class="sub">Pick the Yeti that leads. Its number decides its power.</div><div class="row">${this.holding.yetis
+        .slice(0, 12)
+        .map((y) => `<button class="alt" data-yeti="${esc(y.id)}" ${off}>#${y.number} ${POWERS[yetiPower(y.number)].name.toUpperCase()}</button>`)
+        .join("")}</div>`;
+    }
+    if (this.names?.length) return `<div class="row">${this.names.map((n) => `<button class="alt" data-wallet="${esc(n)}" ${off}>${esc(n.toUpperCase())}</button>`).join("")}</div>`;
+    return `<div class="row"><button class="alt" data-cmd="yeti" ${off}>I OWN A MYSTIC YETI</button></div>`;
+  }
+
   private signOut() {
     saveAccount(null);
+    if (this.profile().commander?.yeti) this.profile().commander = null;
+    this.holding = this.names = null;
     this.checked = false;
     this.needGas = false;
     this.msg = "Signed out. Your passkey is still on your device.";
@@ -101,7 +177,8 @@ export class CommanderRoom {
     this.check();
     const a = loadAccount();
     const mine = this.profile().commander;
-    const off = this.busy ? "disabled" : "";
+    const off = this.off;
+    const card = this.cents === null ? "" : `<button class="${this.free ? "alt" : "act"}" data-cmd="buy" ${off}>BUY BY CARD, $${(this.cents / 100).toFixed(2)}</button>`;
     const powers = `<div class="powers">${POWERS.map((p, i) => `<div class="stat${mine?.power === i ? " mine" : ""}"><strong>${p.name}</strong><span>${p.does}</span></div>`).join("")}</div>`;
     let body: string;
     if (!DEPLOYMENT) {
@@ -116,27 +193,33 @@ export class CommanderRoom {
         ${powers}`;
     } else {
       body = mine
-        ? `<div class="big">COMMANDER #${mine.number}</div><div class="sub"><b>${POWERS[mine.power].name}.</b> ${POWERS[mine.power].does} It is working in your caves now.</div>`
+        ? `<div class="big">${mine.yeti ? "MYSTIC YETI" : "COMMANDER"} #${mine.number}</div><div class="sub"><b>${POWERS[mine.power].name}.</b> ${POWERS[mine.power].does} It is working in your caves now.</div>`
         : this.free === false
-          ? `<div class="big">ON SALE SOON</div><div class="sub">Your account is ready. A Commander will show here once you have one.</div>`
+          ? card
+            ? `<div class="big">NO COMMANDER YET</div><div class="sub">Which of the four powers you get is luck.</div><div class="row">${card}</div>`
+            : `<div class="big">ON SALE SOON</div><div class="sub">Your account is ready. A Commander will show here once you have one.</div>`
           : `<div class="big">NO COMMANDER YET</div>
            <div class="sub">Recruit your first one. It is free, and which of the four powers you get is luck.</div>
-           <div class="row"><button class="act" data-cmd="recruit" ${off}>RECRUIT COMMANDER</button></div>`;
+           <div class="row"><button class="act" data-cmd="recruit" ${off}>RECRUIT COMMANDER</button>${card}</div>`;
       if (this.needGas) {
         const how = NETWORK === "testnet" ? "get free test coins for this account at <b>faucet.sui.io</b>" : "send a little SUI for the network fee to this account";
         body += `<div class="sub">We cannot pay the network fee for you right now. You can still do it: ${how}, then press the button again.<br><code>${a.address}</code></div>`;
       }
-      body += `${powers}<div class="row"><button class="close" data-cmd="signout" ${off}>Sign out (account ends ${a.address.slice(-4)})</button></div>`;
+      body += `${this.yetiChoices(!!mine?.yeti)}${powers}<div class="row"><button class="close" data-cmd="signout" ${off}>Sign out (account ends ${a.address.slice(-4)})</button></div>`;
     }
     const practice = NETWORK === "testnet" && DEPLOYMENT ? `<div class="sub">Practice network: Commanders are free here and will not carry over to the real launch.</div>` : "";
-    return `${body}${practice}<div class="msg">${esc(this.busy || this.msg)}</div>`;
+    return `${body}${practice}${this.status()}`;
   }
 
   bind(card: HTMLElement) {
-    const on = (cmd: string, fn: () => unknown) => card.querySelector(`[data-cmd="${cmd}"]`)?.addEventListener("click", () => void fn());
-    on("create", () => this.signIn(true));
-    on("recover", () => this.signIn(false));
-    on("recruit", () => this.recruit());
-    on("signout", () => this.signOut());
+    this.on(card, "create", () => this.signIn(true));
+    this.on(card, "recover", () => this.signIn(false));
+    this.on(card, "recruit", () => this.recruit());
+    this.on(card, "buy", () => this.buy());
+    this.on(card, "signout", () => this.signOut());
+    this.on(card, "yeti", () => this.findWallets());
+    this.on(card, "drop", () => this.dropYeti());
+    for (const b of card.querySelectorAll<HTMLButtonElement>("[data-wallet]")) b.addEventListener("click", () => void this.useWallet(b.dataset.wallet!));
+    for (const b of card.querySelectorAll<HTMLButtonElement>("[data-yeti]")) b.addEventListener("click", () => this.pick(b.dataset.yeti!));
   }
 }

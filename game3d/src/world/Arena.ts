@@ -4,7 +4,7 @@
 import { AIM, ARENA, COLOR, CSS, m, SHARD_LIFT, STEP, TUNE } from "../config";
 import { Fx } from "../core/Fx";
 import type { Actions } from "../core/Input";
-import { angleDiff, clamp, dist, norm, rand, type Vec } from "../core/math";
+import { angleDiff, clamp, dist, norm, type Vec, simRand, simRandom } from "../core/math";
 import { sfx } from "../core/Sfx";
 import type { Actor } from "../sim/Actor";
 import { BOSS_NAME, BOSS_TITLE, Boss } from "../sim/Boss";
@@ -339,7 +339,8 @@ export class Arena implements World {
    * starts an empty arena with no waves (used to stage screenshots with spawnNow()).
    */
   begin() {
-    const q = new URLSearchParams(location.search);
+    // No `location` when a server replays the fight.
+    const q = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
     this.quiet = q.has("quiet");
     if (this.quiet) return;
     const first = q.has("boss") ? this.waves.length : clamp(Number(q.get("wave") ?? 1) - 1 || 0, 0, this.waves.length);
@@ -447,7 +448,7 @@ export class Arena implements World {
 
   private spawnPoint(): Vec {
     for (let tries = 0; tries < 40; tries++) {
-      const p = { x: rand(BOUNDS.minX + m(60), BOUNDS.maxX - m(60)), z: rand(ARENA.margin + m(100), BOUNDS.maxZ - m(40)) };
+      const p = { x: simRand(BOUNDS.minX + m(60), BOUNDS.maxX - m(60)), z: simRand(ARENA.margin + m(100), BOUNDS.maxZ - m(40)) };
       // Close enough to arrive on screen quickly, far enough to be fair.
       const d = dist(p, this.nearestPlayer(p));
       if (d < m(360) || (d > m(950) && tries < 30)) continue;
@@ -718,9 +719,9 @@ export class Arena implements World {
       h.sparkle -= dt;
       if (h.sparkle <= 0 && h.t < H.time - 0.5) {
         h.sparkle = 0.16;
-        const a = rand(0, Math.PI * 2);
-        const r = h.r * Math.sqrt(Math.random()) * 0.9;
-        this.fx.say({ x: h.x + Math.cos(a) * r, y: rand(0.1, 0.6), z: h.z + Math.sin(a) * r }, "+", CSS.heal, 380, rand(26, 38));
+        const a = simRand(0, Math.PI * 2);
+        const r = h.r * Math.sqrt(simRandom()) * 0.9;
+        this.fx.say({ x: h.x + Math.cos(a) * r, y: simRand(0.1, 0.6), z: h.z + Math.sin(a) * r }, "+", CSS.heal, 380, simRand(26, 38));
       }
       const pulse = h.beat <= 0;
       if (pulse) {
@@ -990,11 +991,11 @@ export class Arena implements World {
       while (this.iceAcc >= 1) {
         this.iceAcc -= 1;
         const live = this.players.filter((p) => !p.dead);
-        if (live.length && Math.random() < I.aimed) {
+        if (live.length && simRandom() < I.aimed) {
           // Aimed: where that Lofi is heading, give or take a step.
-          const p = live[Math.floor(Math.random() * live.length)];
-          this.dropIcicle(p.x + p.vx * I.warn * 0.5 + rand(-m(40), m(40)), p.z + p.vz * I.warn * 0.5 + rand(-m(40), m(40)));
-        } else this.dropIcicle(rand(BOUNDS.minX, BOUNDS.maxX), rand(BOUNDS.minZ + m(60), BOUNDS.maxZ));
+          const p = live[Math.floor(simRandom() * live.length)];
+          this.dropIcicle(p.x + p.vx * I.warn * 0.5 + simRand(-m(40), m(40)), p.z + p.vz * I.warn * 0.5 + simRand(-m(40), m(40)));
+        } else this.dropIcicle(simRand(BOUNDS.minX, BOUNDS.maxX), simRand(BOUNDS.minZ + m(60), BOUNDS.maxZ));
       }
     } else this.iceAcc = 0;
 
