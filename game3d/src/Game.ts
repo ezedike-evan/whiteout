@@ -16,7 +16,9 @@ import { sfx } from "./core/Sfx";
 import { Decals, Walls } from "./render/Decals";
 import { BowmenRender } from "./render/BowmenRender";
 import { JarvisOverlay } from "./render/JarvisOverlay";
-import { closestToFocus } from "./sim/Bowmen";
+import { BOWMEN, closestToFocus } from "./sim/Bowmen";
+import { archerStats } from "./sim/Economy";
+import { loadProfile } from "./map/Profile";
 import { jarvis, rank, scoreTarget } from "./sim/Jarvis";
 import { Entities } from "./render/Entities";
 import { FxRender } from "./render/FxRender";
@@ -153,7 +155,9 @@ export class Game {
     const soldiers = q.has("archers") ? Number(q.get("archers")) || 0 : this.cave ? (loadCampaign()?.soldiers ?? 0) : 0;
     // ?targeting=nearest: the archers use the plain "closest to Lofi" chooser instead of Jarvis (to compare).
     if (q.get("targeting") === "nearest") this.arena.bowmen.choose = closestToFocus;
-    if (soldiers > 0) this.arena.setArchers(soldiers, Number(q.get("cooldown")) || undefined);
+    // Archer level: ?archerlevel=N, else the one trained at the base (a cave opened from the map), else 1.
+    const level = archerStats(q.has("archerlevel") ? Number(q.get("archerlevel")) || 1 : this.cave ? loadProfile().level : 1);
+    if (soldiers > 0) this.arena.setArchers(soldiers, (Number(q.get("cooldown")) || BOWMEN.cooldown) * level.cooldownMul, level.damageMul);
     this.arena.fx.sink = this.fxRender;
     // The title shows both Lofis when 2 players was the last choice.
     if (this.players === 2) this.arena.setCoop(true);

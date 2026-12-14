@@ -88,7 +88,7 @@ const lost = await b.evalJs(`({ state: game.state, r: (game.leaveCave(), JSON.pa
 check(lost.state === "lost" && lost.r.result === "lost" && lost.r.loot === 0, "losing the fight hands back a loss", JSON.stringify(lost.r));
 
 // 4. The whole round trip: drive to a cave on the map, go in, win, and come back to a map where it has sunk.
-await b.goto(`${URL}/?map&noauto&clean`);
+await b.goto(`${URL}/?map&noprofile&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 await b.evalJs(`(() => { const o = map.outposts.list.slice().sort((a, c) => c.tier - a.tier).find((c) => c.tier <= 2) ?? map.outposts.list[0]; map.goToOutpost(o.id); })()`);
 await wait(300);
@@ -120,7 +120,8 @@ await b.evalJs("game.debug.stay = false; game.leaveCave()");
 await b.waitFor("window.map?.ready", 120000);
 await wait(600);
 const after = await b.evalJs(`({ n: map.outposts.list.length, states: map.outposts.list.map((o) => o.state), id: before_id = ${before.id}, gone: !!map.outposts.get(${before.id}) && map.outposts.get(${before.id}).state, soldiers: map.convoy.soldiers, x: map.truck.s.x, z: map.truck.s.z, loot: map.loot, cleared: map.cleared, pilot: map.info().pilot, locked: map.info().locked, hud: document.querySelector(".mh .loot").textContent, toast: document.querySelector(".mh .toast").textContent })`);
-check(Math.hypot(after.x - before.x, after.z - before.z) < 3 && after.soldiers === before.soldiers, "back on the map the convoy is where it was, with the same soldiers", `${Math.hypot(after.x - before.x, after.z - before.z).toFixed(1)} m from before`);
+const fell = await b.evalJs(`map.econ.casualties(${before.soldiers}, ${before.tier}, "won")`);
+check(Math.hypot(after.x - before.x, after.z - before.z) < 3 && after.soldiers === before.soldiers - fell, "back on the map the convoy is where it was, less the soldiers the fight cost", `${Math.hypot(after.x - before.x, after.z - before.z).toFixed(1)} m from before, ${before.soldiers} -> ${after.soldiers}`);
 check(after.gone === "sinking" && after.cleared === 1 && after.loot > 0, "the cave it cleared is sinking, and the loot is counted", `${after.gone}, loot ${after.loot}, cleared ${after.cleared}`);
 check(after.pilot === "idle" && after.locked === null, "the autopilot is free again");
 check(/LOOT \d+/.test(after.hud) && /CLEARED/.test(after.toast), "the screen says so", `${after.hud} | ${after.toast}`);
@@ -132,7 +133,7 @@ await b.evalJs("location.reload()");
 await b.waitFor("window.map?.ready", 120000);
 const reloaded = await b.evalJs("({ loot: map.loot, cleared: map.cleared })");
 check(reloaded.loot === 80 && reloaded.cleared === 1, "reloading the page that came back from a cave does not count the win twice", `loot ${reloaded.loot}, cleared ${reloaded.cleared}`);
-await b.goto(`${URL}/?map&noauto&clean`);
+await b.goto(`${URL}/?map&noprofile&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 const fresh = await b.evalJs("({ loot: map.loot, cleared: map.cleared })");
 check(fresh.loot === 0 && fresh.cleared === 0, "opening the map fresh starts from nothing", `loot ${fresh.loot}`);

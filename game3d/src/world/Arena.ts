@@ -180,6 +180,7 @@ export class Arena implements World {
     hit: (e, dmg, dir, kb) => this.hitEnemy(e, Math.max(1, Math.round(dmg)), dir, kb, "arrow"),
   });
   private archerSoldiers = 0;
+  private archerDamageMul = 1;
   private archerCooldown: number = this.bowmen.cooldown;
   /** Every RIMEJAW of the final stage (dead ones included, until the next run). */
   bosses: Boss[] = [];
@@ -292,10 +293,11 @@ export class Arena implements World {
   }
 
   /** Bring `soldiers` soldiers to shoot from the ledges, one arrow per archer every `cooldown` seconds. */
-  setArchers(soldiers: number, cooldown: number = this.archerCooldown) {
+  setArchers(soldiers: number, cooldown: number = this.archerCooldown, damageMul = 1) {
     this.archerSoldiers = soldiers;
     this.archerCooldown = cooldown;
-    this.bowmen.set(soldiers, cooldown);
+    this.archerDamageMul = damageMul;
+    this.bowmen.set(soldiers, cooldown, damageMul);
   }
 
   /** Fresh run: Lofi and the Cub at their start points, nothing scheduled. */
@@ -323,7 +325,7 @@ export class Arena implements World {
     this.wantsRestart = false;
     this.act = null;
     this.leadIdx = 0;
-    this.bowmen.set(this.archerSoldiers, this.archerCooldown);
+    this.bowmen.set(this.archerSoldiers, this.archerCooldown, this.archerDamageMul);
     this.fx.reset();
     // Two players start side by side, a little apart, with the Yeti behind them.
     const gap = this.coop ? m(70) : 0;

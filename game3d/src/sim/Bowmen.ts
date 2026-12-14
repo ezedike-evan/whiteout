@@ -181,9 +181,9 @@ export class Bowmen<T extends BowTarget = BowTarget> {
 
   /**
    * Put `soldiers` soldiers on the ledges. Up to `places` stand on their own; beyond that every archer
-   * stands for a squad and its arrows hit that much harder.
+   * stands for a squad and its arrows hit that much harder. `damageMul` is the archers' level.
    */
-  set(soldiers: number, cooldown: number = this.cooldown) {
+  set(soldiers: number, cooldown: number = this.cooldown, damageMul = 1) {
     this.men.length = 0;
     this.arrows = [];
     this.shots = this.hits = 0;
@@ -193,7 +193,7 @@ export class Bowmen<T extends BowTarget = BowTarget> {
     this.soldiers = Math.max(0, Math.floor(soldiers));
     const n = Math.min(this.soldiers, ARCHER_SLOTS.length);
     const per = n > 0 ? this.soldiers / n : 1;
-    this.damage = BOWMEN.damage * per;
+    this.damage = BOWMEN.damage * per * damageMul;
     for (let i = 0; i < n; i++) {
       const slot = ARCHER_SLOTS[i];
       // Spread the first shots over one cooldown, so the volleys never come all at once.

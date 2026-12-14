@@ -79,7 +79,8 @@ ringed by high peaks, with a flat plateau in the middle for the mansion. You dri
 | Handbrake (slide) | Space | A |
 | Camera: chase / cab / overview | C | Y |
 | Zoom, look around | Mouse wheel; click, then move the mouse | |
-| More / fewer soldiers (10 per truck, Shift for 1) | = / - | |
+| Open the base (mansion, vault, barracks) | B | the BASE button |
+| Test setups only (`?noprofile` or `?soldiers=N`): more / fewer soldiers | = / - | |
 | Lock the nearest cave and let the autopilot drive there / leave it | O / X | tap a cave on the minimap or on the zoomed-out map |
 | Go into the cave once the convoy has arrived | Enter | tap the prompt |
 | Clear the nearest cave (debug) | K | |
@@ -92,7 +93,7 @@ The truck is built to feel heavy: it takes about 9 seconds to reach 60 km/h, top
 at speed, slides sideways (a lot on the ice of the frozen lakes, or with the handbrake), is pulled by hills, and stops dead
 against trees and boulders.
 
-The convoy: one truck for every ten soldiers (`?soldiers=N`, default 30 = 3 trucks, up to 30 trucks). The trucks behind yours are real
+The convoy: one truck for every ten soldiers (30 soldiers = 3 trucks to start with, up to 30 trucks; `?soldiers=N` sets it for a test and leaves the saved base alone). The trucks behind yours are real
 trucks with the same weight and grip, driven by an autopilot that follows your exact path and keeps its distance. If you drive
 flat out through tight bends the line stretches instead of cutting corners. `?seed=N` makes a different land, `?clean` hides the overlay.
 Check it all with `node tools/mapcheck.mjs` (the dev server must be running).
@@ -138,6 +139,16 @@ the reason, and a list of enemies with the damage already on its way. `?targetin
 The language-model agent will take this same seat later, with these scores as its fallback.
 
 ![Jarvis choosing targets](docs/media/map/18-jarvis-overlay.png)
+
+**The base.** Press `B` on the map (or the BASE button) for Lofi's lodge, three rooms. The **vault** shows the loot and the last five
+fights. The **barracks** recruits ten soldiers for 60 loot (a new truck joins the convoy at once; up to 200 soldiers). The **mansion**
+trains the archers: five levels for 100, 200, 400 and 800 loot, each hitting 30% harder and shooting 6% sooner (level 5: 31 damage
+every 7.6 s). Fights cost soldiers: a win loses 0, 3, 5, 8 or 12% of the convoy by tier, a lost fight 25%, a retreat none, and the
+convoy never drops below 10. Soldiers come back only by recruiting. All of it is saved in the browser, so a reload keeps the base;
+`?noprofile` starts fresh and saves nothing. Checks: `node tools/basecheck.mjs`.
+
+![The mansion: archer training](docs/media/map/19-base-mansion.png)
+![The vault: loot and the last fights](docs/media/map/20-base-vault.png)
 
 **The whole loop.** `node tools/loop.mjs` plays it through with no shortcuts: from a fresh map the convoy drives itself to a cave, goes
 in, Lofi (a bot) and the archers win the fight, back on the map the cave has sunk, the loot is counted and a new cave rises; three

@@ -44,7 +44,7 @@ async function driveToCave(maxTier) {
 }
 
 // Start from a fresh map, close to home so the first caves are the easy ones.
-await b.goto(`${URL}/?map&noauto&clean&soldiers=30`);
+await b.goto(`${URL}/?map&noprofile&noauto&clean&soldiers=30`);
 await mapReady();
 const start = await b.evalJs(`({ n: map.outposts.list.length, soldiers: map.convoy.soldiers, loot: map.loot, cleared: map.cleared })`);
 check(start.n === 14 && start.soldiers === 30 && start.loot === 0 && start.cleared === 0, "the map opens with 14 caves, 30 soldiers and nothing earned", JSON.stringify(start));
@@ -72,7 +72,8 @@ for (let round = 1; round <= ROUNDS; round++) {
   await wait(500);
   expectLoot += LOOT[cave.tier - 1];
   const back = await b.evalJs(`({ soldiers: map.convoy.soldiers, x: map.truck.s.x, z: map.truck.s.z, loot: map.loot, cleared: map.cleared, id: ${cave.id}, state: map.outposts.get(${cave.id})?.state ?? "gone", pilot: map.info().pilot, hud: document.querySelector(".mh .loot").textContent })`);
-  check(back.soldiers === before.soldiers && Math.hypot(back.x - before.x, back.z - before.z) < 3, `round ${round}: back on the map, same soldiers, same place`);
+  const fell = await b.evalJs(`map.econ.casualties(${before.soldiers}, ${cave.tier}, "won")`);
+  check(back.soldiers === before.soldiers - fell && Math.hypot(back.x - before.x, back.z - before.z) < 3, `round ${round}: back on the map in the same place, less the soldiers the fight cost`, `${before.soldiers} -> ${back.soldiers} (${fell} lost)`);
   check(back.loot === expectLoot && back.cleared === round, `round ${round}: the loot adds up`, `${back.hud} (expected ${expectLoot})`);
   check(back.state === "sinking" || back.state === "gone", `round ${round}: the cleared cave sinks`, back.state);
   await b.waitFor(`!map.outposts.get(${cave.id}) && map.outposts.list.length === 14`, 90000);

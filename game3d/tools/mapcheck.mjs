@@ -25,7 +25,7 @@ const check = (ok, what, detail = "") => {
   if (!ok) failed++;
 };
 
-await b.goto(`${URL}/?map&fly&noauto&clean`);
+await b.goto(`${URL}/?map&noprofile&fly&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 
 // 1. Built, and what is in it.
@@ -37,11 +37,11 @@ check(info.trees > 2000 && info.rocks > 500, "map is populated");
 const sample = await b.evalJs(`(() => { const t = map.terrain; const a = []; for (let i = 0; i < 40; i++) a.push(t.heightAt(i * 37 - 700, i * 19 - 300)); return a; })()`);
 const again = await b.evalJs(`(() => { const t = map.terrain; const a = []; for (let i = 0; i < 40; i++) a.push(t.heightAt(i * 37 - 700, i * 19 - 300)); return a; })()`);
 check(JSON.stringify(sample) === JSON.stringify(again), "same seed gives the same ground");
-await b.goto(`${URL}/?map&fly&noauto&clean&seed=99`);
+await b.goto(`${URL}/?map&noprofile&fly&noauto&clean&seed=99`);
 await b.waitFor("window.map?.ready", 120000);
 const other = await b.evalJs(`(() => { const t = map.terrain; const a = []; for (let i = 0; i < 40; i++) a.push(t.heightAt(i * 37 - 700, i * 19 - 300)); return a; })()`);
 check(JSON.stringify(sample) !== JSON.stringify(other), "a different seed gives different ground");
-await b.goto(`${URL}/?map&fly&noauto&clean`);
+await b.goto(`${URL}/?map&noprofile&fly&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 
 // 3. The land is wild but bounded: tall peaks on the rim, flat plateau in the middle.
@@ -182,7 +182,7 @@ const dB = await b.evalJs(`map.simulateAutopilot({ soldiers: 30, caveId: ${near}
 check(dA === dB, "the same trip ends in the same place, twice");
 
 // 5. The truck on the real map in the page: drive it with the keys and see it move.
-await b.goto(`${URL}/?map&noauto&clean`);
+await b.goto(`${URL}/?map&noprofile&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 const press = (type, code) => b.evalJs(`window.dispatchEvent(new KeyboardEvent('${type}', { code: '${code}' }))`);
 const drive = (sec) => b.evalJs(`new Promise((r) => { const t0 = map.truck.s.t; const f = () => map.truck.s.t > t0 + ${sec} ? r(map.info()) : requestAnimationFrame(f); f(); })`);
@@ -219,7 +219,7 @@ await b.evalJs("new Promise((r) => setTimeout(r, 1500))");
 const drawn = await b.evalJs("map.info()");
 check(drawn.cavesDrawn === drawn.caves && drawn.caves >= 13, "every cave standing is drawn (the sunk one is taken away)", `${drawn.cavesDrawn} drawn, ${drawn.caves} standing`);
 // Autopilot in the page: O locks the nearest cave and the convoy drives itself; the player can take over; a tap picks a cave.
-await b.goto(`${URL}/?map&noauto`);
+await b.goto(`${URL}/?map&noprofile&noauto`);
 await b.waitFor("window.map?.ready", 120000);
 const lock = async () => { await press("keydown", "KeyO"); await press("keyup", "KeyO"); };
 await lock();
@@ -270,7 +270,7 @@ if (tap) {
   const t1 = await drive(0.2);
   check(t1.locked === tap.id, "tapping a cave on the zoomed-out map sends the convoy there", `cave ${tap.id}`);
 } else check(false, "tapping a cave on the zoomed-out map sends the convoy there", "no cave in view");
-await b.goto(`${URL}/?map&fly&noauto&clean`);
+await b.goto(`${URL}/?map&noprofile&fly&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 
 // 6. Frame cost at several places.
@@ -296,7 +296,7 @@ for (const [name, js] of FRAMES_TOO ? spots : []) {
 
 // The biggest convoy, driving: the chase camera sees the leader and a few near trucks, the rest are cheap models.
 if (FRAMES_TOO) {
-  await b.goto(`${URL}/?map&noauto&clean&soldiers=300`);
+  await b.goto(`${URL}/?map&noprofile&noauto&clean&soldiers=300`);
   await b.waitFor("window.map?.ready", 120000);
   await press("keydown", "KeyW");
   await drive(8);

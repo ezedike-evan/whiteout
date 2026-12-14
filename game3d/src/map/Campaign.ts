@@ -2,6 +2,7 @@
 // Stored in the tab's session storage, so a reload of the map on its own starts fresh, but leaving for a cave and
 // coming back picks up exactly where the convoy was.
 
+import type { Profile } from "../sim/Economy";
 import type { OutpostsSnapshot } from "../sim/Outposts";
 
 const KEY = "whiteout.campaign";
@@ -18,6 +19,8 @@ export interface CampaignState {
   loot: number;
   /** Caves cleared so far. */
   cleared: number;
+  /** The base (soldiers, loot, archer level) as it was when the convoy went in. */
+  profile?: Profile;
 }
 
 export interface CaveResult {

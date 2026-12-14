@@ -18,6 +18,9 @@ import { Truck, TRUCK, type TruckEnv, type TruckInput } from "../sim/Truck";
 import { createSky } from "../world/level-sky";
 import { createWeather } from "../world/level-weather";
 import { clearCampaign, loadCampaign, saveCampaign, takeCaveResult } from "./Campaign";
+import { BaseView } from "./BaseView";
+import { applyResult, archerStats, casualties, ECON, newProfile, recruit, sanitize, upgrade, type Profile } from "../sim/Economy";
+import { loadProfile, profileOff, saveProfile } from "./Profile";
 import { createOutpostView, tierColor, tierCss, type OutpostView } from "./OutpostModel";
 import { MAP, Terrain, type Biome } from "./Terrain";
 import { WHEEL, WHEEL_POS, createTruckView, type TruckView } from "./TruckModel";
@@ -69,9 +72,18 @@ export class MapView {
   readonly pilot = new Autopilot();
   /** The cave the convoy has locked on to (claimed for this patrol), if any. */
   private lockedId: number | null = null;
-  /** Resources gathered from cleared caves, and how many were cleared. */
-  loot = 0;
-  cleared = 0;
+  /** The base: loot in the vault, soldiers, archer level. Saved in the browser (see Profile.ts). */
+  profile!: Profile;
+  base!: BaseView;
+  /** The base's rules as plain functions, for the checks in tools/basecheck.mjs. */
+  readonly econ = { ECON, newProfile, upgrade, recruit, casualties, applyResult, archerStats };
+  /** Loot in the vault, and caves cleared so far. */
+  get loot() {
+    return this.profile.loot;
+  }
+  get cleared() {
+    return this.profile.cleared;
+  }
   /** Tests set this to look at where a cave would send the page instead of going there. */
   noNavigate = false;
   lastCaveUrl = "";
@@ -131,7 +143,10 @@ export class MapView {
       },
     };
     this.control = q.has("fly") ? "fly" : "drive";
-    this.convoy.reset(0, 24, 0, Math.max(0, Number(q.get("soldiers") ?? 30) | 0));
+    this.profile = loadProfile(q);
+    // ?soldiers=N sets the convoy for a check; otherwise it is the soldiers the barracks have.
+    if (q.has("soldiers")) this.profile.soldiers = Math.max(0, Number(q.get("soldiers")) | 0);
+    this.convoy.reset(0, 24, 0, this.profile.soldiers);
     this.syncRigs();
 
     this.findPlaces();
@@ -172,6 +187,8 @@ export class MapView {
       .mh .prompt { position:absolute; left:50%; bottom:92px; transform:translateX(-50%); padding:12px 22px; border-radius:14px; background:rgba(13,17,36,.82); border:3px solid var(--tier,#ffd166); pointer-events:auto; cursor:pointer; display:none; text-align:center; text-shadow:0 2px 0 #14182b; }
       .mh .prompt small { display:block; margin-top:4px; font:600 14px/1.2 system-ui,sans-serif; color:#bfd3f3; letter-spacing:0; }
       .mh .toast { position:absolute; left:50%; top:70px; transform:translateX(-50%); padding:10px 20px; border-radius:12px; background:rgba(13,17,36,.85); border:3px solid #ffd166; display:none; text-shadow:0 2px 0 #14182b; }
+      .mh .basebtn { position:absolute; right:16px; top:56px; padding:6px 14px; border-radius:12px; border:2px solid #ffd166; background:rgba(13,17,36,.78); color:#ffd166; font:inherit; font-size:18px; cursor:pointer; pointer-events:auto; text-shadow:0 2px 0 #14182b; }
+      .mh .basebtn:hover { background:#ffd166; color:#14182b; text-shadow:none; }
       .mh .loot { position:absolute; right:16px; top:14px; padding:6px 14px; border-radius:12px; background:rgba(13,17,36,.7); font-size:20px; color:#ffd166; text-shadow:0 2px 0 #14182b; }
     `;
     document.head.append(css);
@@ -184,12 +201,33 @@ export class MapView {
     this.toast.className = "toast";
     this.lootPill = document.createElement("div");
     this.lootPill.className = "loot";
-    root.append(this.prompt, this.toast, this.lootPill);
+    this.baseBtn = document.createElement("button");
+    this.baseBtn.className = "basebtn";
+    this.baseBtn.textContent = "BASE (B)";
+    // It never takes the focus, so Space (the handbrake) cannot press it again.
+    this.baseBtn.tabIndex = -1;
+    this.baseBtn.addEventListener("pointerdown", (e) => e.preventDefault());
+    this.baseBtn.addEventListener("click", () => {
+      this.keys.clear();
+      this.base.toggle();
+    });
+    this.base = new BaseView(root, () => this.profile);
+    this.base.onChange = () => {
+      // Recruits join the convoy at once; training shows in the next cave.
+      if (this.convoy.soldiers !== this.profile.soldiers) {
+        this.convoy.setSoldiers(this.profile.soldiers);
+        this.syncRigs();
+      }
+      saveProfile(this.profile);
+      this.updateHud(true);
+    };
+    root.append(this.prompt, this.toast, this.lootPill, this.baseBtn);
     ui.append(root);
     this.updateHud(true);
   }
 
   private lootPill!: HTMLElement;
+  private baseBtn!: HTMLButtonElement;
   private hudKey = "";
 
   private say(text: string, seconds = 4) {
@@ -211,6 +249,7 @@ export class MapView {
       this.prompt.innerHTML = `ENTER · go into the tier ${locked.tier} cave<small>X to leave it for now</small>`;
     }
     this.lootPill.textContent = `LOOT ${this.loot} · CAVES CLEARED ${this.cleared}`;
+    this.base?.refresh();
   }
 
   private persist() {
@@ -223,6 +262,7 @@ export class MapView {
       caveId: this.lockedId,
       loot: this.loot,
       cleared: this.cleared,
+      profile: this.profile,
     });
   }
 
@@ -256,20 +296,25 @@ export class MapView {
     this.convoy.reset(c.truck.x, c.truck.z, c.truck.yaw, c.soldiers);
     this.syncRigs();
     this.snapCam = true;
-    this.loot = c.loot;
-    this.cleared = c.cleared;
+    // The base as it was when the convoy went in (the page that goes into a cave may have saving off).
+    this.profile = c.profile ? sanitize(c.profile) : this.profile;
+    this.profile.soldiers = c.soldiers;
     const r = takeCaveResult();
     if (c.caveId !== null) {
-      if (r?.result === "won") {
-        this.outposts.clear(c.caveId);
-        this.loot += r.loot;
-        this.cleared++;
-        this.say(`CAVE CLEARED · +${r.loot} LOOT`, 6);
-      } else {
-        this.outposts.release(c.caveId);
-        this.say(r?.result === "lost" ? "LOFI FELL · THE CAVE STANDS" : "BACK FROM THE CAVE · IT STANDS", 5);
+      if (r?.result === "won") this.outposts.clear(c.caveId);
+      else this.outposts.release(c.caveId);
+      if (r) {
+        const e = applyResult(this.profile, r);
+        if (e.lost > 0) {
+          this.convoy.setSoldiers(this.profile.soldiers);
+          this.syncRigs();
+        }
+        const lostText = e.lost ? ` · ${e.lost} SOLDIER${e.lost === 1 ? "" : "S"} LOST` : "";
+        if (r.result === "won") this.say(`CAVE CLEARED · +${r.loot} LOOT${lostText}`, 6);
+        else this.say((r.result === "lost" ? "LOFI FELL · THE CAVE STANDS" : "BACK FROM THE CAVE · IT STANDS") + lostText, 5);
       }
     }
+    saveProfile(this.profile);
     this.lockedId = null;
     this.persist();
     this.updateHud(true);
@@ -518,8 +563,18 @@ export class MapView {
   private bind(canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
+      if (e.code === "KeyB") {
+        this.keys.clear();
+        this.base.toggle();
+        return;
+      }
+      if (this.base.isOpen) {
+        if (e.code === "Escape") this.base.close();
+        return;
+      }
       this.keys.add(e.code);
-      if (e.code === "Minus" || e.code === "Equal") this.setSoldiers(this.convoy.soldiers + (e.code === "Equal" ? 1 : -1) * (e.shiftKey ? 1 : CONVOY.perTruck));
+      // Free soldiers from the keyboard would make the barracks pointless: only in a test setup, which saves nothing.
+      if ((e.code === "Minus" || e.code === "Equal") && profileOff()) this.setSoldiers(this.convoy.soldiers + (e.code === "Equal" ? 1 : -1) * (e.shiftKey ? 1 : CONVOY.perTruck));
       else if (e.code === "KeyV") this.toggleControl();
       else if (e.code === "KeyO") this.lockCave();
       else if (e.code === "KeyX") this.cancelLock();
@@ -687,6 +742,8 @@ export class MapView {
   setSoldiers(n: number) {
     this.convoy.setSoldiers(Math.max(0, n));
     this.syncRigs();
+    this.profile.soldiers = this.convoy.soldiers;
+    saveProfile(this.profile);
   }
 
   /** Put every truck model where the sim says, resting on the ground at each wheel, leaning with its weight. */
@@ -872,7 +929,7 @@ export class MapView {
     this.overlay.className = "mp";
     this.panel.className = "panel";
     this.hint.className = "hint";
-    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · -/= soldiers · O lock nearest cave (autopilot) · X stop · K clear it · R reset · V fly · 1-5 places · P hide";
+    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · B base · O lock nearest cave (autopilot) · X stop · K clear it · R reset · V fly · 1-5 places · P hide";
     const wrap = document.createElement("div");
     wrap.className = "mini";
     this.mini.width = 176;
@@ -1039,7 +1096,7 @@ export class MapView {
       `${t.biomeAt(p.x, p.z)} · ground ${t.heightAt(p.x, p.z).toFixed(0)} m\n` +
       (this.control === "drive"
         ? `truck ${(Math.abs(this.truck.forwardSpeed) * 3.6).toFixed(0)} km/h${this.truck.forwardSpeed < -0.5 ? " R" : ""}  grip ${(this.truck.grip * 100).toFixed(0)}%  slide ${this.truck.slideSpeed.toFixed(1)}\n` +
-          `soldiers ${this.convoy.soldiers} (- / = to change) · ${this.convoy.trucks} truck${this.convoy.trucks === 1 ? "" : "s"}  camera ${["chase", "cab", "overview"][this.camMode]}`
+          `soldiers ${this.convoy.soldiers}${profileOff() ? " (- / = to change)" : ""} · ${this.convoy.trucks} truck${this.convoy.trucks === 1 ? "" : "s"}  camera ${["chase", "cab", "overview"][this.camMode]}`
         : `${this.mode} · speed ${this.speed.toFixed(0)} m/s`) +
       this.outpostLine();
     const k = this.mini.parentElement!.clientWidth || 176;
