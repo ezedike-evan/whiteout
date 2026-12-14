@@ -155,8 +155,9 @@ export class Game {
     const soldiers = q.has("archers") ? Number(q.get("archers")) || 0 : this.cave ? (loadCampaign()?.soldiers ?? 0) : 0;
     // ?targeting=nearest: the archers use the plain "closest to Lofi" chooser instead of Jarvis (to compare).
     if (q.get("targeting") === "nearest") this.arena.bowmen.choose = closestToFocus;
-    // Archer level: ?archerlevel=N, else the one trained at the base (a cave opened from the map), else 1.
-    const level = archerStats(q.has("archerlevel") ? Number(q.get("archerlevel")) || 1 : this.cave ? loadProfile().level : 1);
+    // Archer level: ?archerlevel=N, else the one trained at the base (a cave opened from the map), else 1. The Commander's power applies too.
+    const base = this.cave ? loadProfile() : null;
+    const level = archerStats(q.has("archerlevel") ? Number(q.get("archerlevel")) || 1 : (base?.level ?? 1), base?.commander?.power);
     if (soldiers > 0) this.arena.setArchers(soldiers, (Number(q.get("cooldown")) || BOWMEN.cooldown) * level.cooldownMul, level.damageMul);
     this.arena.fx.sink = this.fxRender;
     // The title shows both Lofis when 2 players was the last choice.

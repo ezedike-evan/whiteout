@@ -167,7 +167,7 @@ If a step cannot be seen, it is not done. Every milestone ends with a deployed b
 
 | # | Milestone | You can see it | How we test it | Days |
 |---|---|---|---|---|
-| M0 | Live link (waiting on the owner to connect the repo in Netlify) | The game at a Netlify URL | Open the URL on a second device | 0.5 |
+| M0 (**done 2026-12-14**) | Live link: https://yeti-whiteout.netlify.app/ | The game at a Netlify URL | Open the URL on a second device | 0.5 |
 | M1 | Snow world (**done 2026-12-11**, `?map`, `node tools/mapcheck.mjs`) | `?map`: a large snowy terrain, props, fog, a free-fly camera, a coordinates and fps overlay | Fly to the far edge; fps stays above 40 on the HD 520; screenshot | 2 |
 | M2 | The truck (**done 2026-12-11**: heavy, realistic; `node tools/mapcheck.mjs`) | `?map`: drive a snow truck (WASD, pad), chase camera plus first person, zoom out and in | Drive in a circle; collide with props; headless drive script ends where expected | 1.5 |
 | M3 | The convoy (**done 2026-12-11**) | A debug box sets the soldier count; trucks appear (10 soldiers each) and follow in a line | Set 25 soldiers, see 3 trucks; they trail the leader through a turn | 1 |
@@ -179,7 +179,7 @@ If a step cannot be seen, it is not done. Every milestone ends with a deployed b
 | M9 (**done 2026-12-11**) | Loop closed | Win a cave, resources add up, the cave sinks, back to the map, a new outpost rises | Playthrough script: map, travel, fight, loot, return, repeat | 1 |
 | M10 (**done 2026-12-11**) | Base and growth | Mansion, Vault and Barracks screens; spend resources to level archers; stronger arrows; troops can die; saved in the browser | Reload the page and the progress is still there; level 3 archers kill a tier 1 faster | 2 |
 | M11 | Reason to return | More tiers and enemy types, a daily seeded event with a timer and best score, sound and polish | Change the clock to the next day and the event changes; `capture.mjs` refreshes | 2 |
-| M12 | Sui, thin and real | Find the tunnel tooling; at minimum a testnet run receipt per fight; the receipt shown in game | Fight, see the receipt, check the transaction in a Sui explorer | 1.5 |
+| M12 (**built 2026-12-14, testnet**) | Sui accounts and Commanders | Passkey account; recruit a Yeti Commander object; its power applies in game; one env switch to mainnet. Replaces the per-fight receipt | `tools/suicheck.mjs`; check the object in a Sui explorer | 1.5 |
 | M13 | Submission | Logo (1:1), landing page, README, a 3 to 5 minute demo video | Fresh-machine run of the live link; the video shows patrol, travel, cave, Jarvis, growth, receipt | 2 |
 
 Total about 21 days, which is more than we have, so something shrinks: M11 is the first to shrink, then M10's building

@@ -1,6 +1,8 @@
 // What the base is for (M10): loot comes in from caves and is spent on more soldiers and better archers; soldiers are lost in
 // fights. Pure functions on a plain Profile, so every number here is easy to test and nothing depends on the browser.
 
+import { buffsOf, POWERS } from "./Commander";
+
 export const ECON = {
   startSoldiers: 30,
   /** A fight never takes the convoy below this many soldiers (the barracks keeps one truck's worth at home). */
@@ -41,19 +43,22 @@ export interface Profile {
   earned: number;
   lost: number;
   log: LogEntry[];
+  /** The Commander leading the convoy, copied from the chain (`net` says which), or null. */
+  commander: { number: number; power: number; net: string } | null;
 }
 
 export function newProfile(): Profile {
-  return { v: 1, loot: 0, soldiers: ECON.startSoldiers, level: 1, cleared: 0, earned: 0, lost: 0, log: [] };
+  return { v: 1, loot: 0, soldiers: ECON.startSoldiers, level: 1, cleared: 0, earned: 0, lost: 0, log: [], commander: null };
 }
 
 /** Trucks for this many soldiers (one per ten). */
 export const trucksFor = (soldiers: number) => Math.max(1, Math.ceil(soldiers / 10));
 
-/** What a level means for the archers. */
-export function archerStats(level: number) {
+/** What a level (and a Commander's power, if any) means for the archers. */
+export function archerStats(level: number, power?: number | null) {
   const l = Math.max(1, Math.min(ECON.maxLevel, Math.floor(level)));
-  return { level: l, damageMul: 1 + ECON.damagePerLevel * (l - 1), cooldownMul: 1 - ECON.cooldownPerLevel * (l - 1) };
+  const b = buffsOf(power);
+  return { level: l, damageMul: (1 + ECON.damagePerLevel * (l - 1)) * b.damageMul, cooldownMul: (1 - ECON.cooldownPerLevel * (l - 1)) * b.cooldownMul };
 }
 
 /** Loot to reach the next archer level, or null at the top. */
@@ -89,8 +94,9 @@ export function casualties(soldiers: number, tier: number, result: "won" | "lost
 
 /** Put the result of a fight into the profile: loot for a win, soldiers lost, a line in the vault's log. */
 export function applyResult(p: Profile, r: { tier: number; result: "won" | "lost" | "retreat"; loot: number }): LogEntry {
-  const lost = casualties(p.soldiers, r.tier, r.result);
-  const loot = r.result === "won" ? r.loot : 0;
+  const b = buffsOf(p.commander?.power);
+  const lost = Math.round(casualties(p.soldiers, r.tier, r.result) * b.lossMul);
+  const loot = r.result === "won" ? Math.round(r.loot * b.lootMul) : 0;
   p.soldiers -= lost;
   p.lost += lost;
   p.loot += loot;
@@ -122,5 +128,11 @@ export function sanitize(x: unknown): Profile {
     earned: num(o.earned, 0, 1e9, 0),
     lost: num(o.lost, 0, 1e9, 0),
     log,
+    commander: commanderFrom(o.commander),
   };
+}
+
+function commanderFrom(x: unknown): Profile["commander"] {
+  const c = x as Profile["commander"];
+  return c && Number.isInteger(c.number) && c.number > 0 && Number.isInteger(c.power) && !!POWERS[c.power] && typeof c.net === "string" ? { number: c.number, power: c.power, net: c.net } : null;
 }

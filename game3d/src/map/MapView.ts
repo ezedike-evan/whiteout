@@ -310,7 +310,7 @@ export class MapView {
           this.syncRigs();
         }
         const lostText = e.lost ? ` · ${e.lost} SOLDIER${e.lost === 1 ? "" : "S"} LOST` : "";
-        if (r.result === "won") this.say(`CAVE CLEARED · +${r.loot} LOOT${lostText}`, 6);
+        if (r.result === "won") this.say(`CAVE CLEARED · +${e.loot} LOOT${lostText}`, 6);
         else this.say((r.result === "lost" ? "LOFI FELL · THE CAVE STANDS" : "BACK FROM THE CAVE · IT STANDS") + lostText, 5);
       }
     }

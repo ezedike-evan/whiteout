@@ -11,7 +11,9 @@ Frozen Pass, with a horde behind them and icicles still falling.
 
 ## Play it
 
-Needs Node 20+ and a browser with graphics acceleration on (Chrome or Edge recommended).
+Live: https://yeti-whiteout.netlify.app/ (the overworld is at `/?map`).
+
+To run it yourself you need Node 22+ and a browser with graphics acceleration on (Chrome or Edge recommended).
 
 ```
 cd game3d
@@ -140,7 +142,7 @@ The language-model agent will take this same seat later, with these scores as it
 
 ![Jarvis choosing targets](docs/media/map/18-jarvis-overlay.png)
 
-**The base.** Press `B` on the map (or the BASE button) for Lofi's lodge, three rooms. The **vault** shows the loot and the last five
+**The base.** Press `B` on the map (or the BASE button) for Lofi's lodge, four rooms (the fourth is below). The **vault** shows the loot and the last five
 fights. The **barracks** recruits ten soldiers for 60 loot (a new truck joins the convoy at once; up to 200 soldiers). The **mansion**
 trains the archers: five levels for 100, 200, 400 and 800 loot, each hitting 30% harder and shooting 6% sooner (level 5: 31 damage
 every 7.6 s). Fights cost soldiers: a win loses 0, 3, 5, 8 or 12% of the convoy by tier, a lost fight 25%, a retreat none, and the
@@ -149,6 +151,21 @@ convoy never drops below 10. Soldiers come back only by recruiting. All of it is
 
 ![The mansion: archer training](docs/media/map/19-base-mansion.png)
 ![The vault: loot and the last fights](docs/media/map/20-base-vault.png)
+
+**Yeti Commanders (on Sui).** The lodge's fourth room. A player makes an account with their face, fingerprint or security key
+(a passkey), with no password, seed phrase or wallet app, and recruits one free Commander. A Commander is an object the player
+owns on Sui, numbered out of at most 5,555, with one of four powers picked by the chain's randomness: Marksman (arrows hit 25%
+harder), Quickdraw (archers wait 20% less), Quartermaster (25% more loot) or Medic (half the losses). The power applies to the
+whole game. Contract: `move/whiteout/` (tests: `sui move test`).
+
+- **One switch for the network:** `VITE_SUI_NETWORK` is `testnet` (the default) or `mainnet`. Contract addresses per network are
+  in `game3d/src/chain/deployments.json`. Everything runs on testnet today; free recruiting is closed by default on mainnet.
+- **Fees:** `/api/sponsor` (a Netlify function, `game3d/server/sponsor.mjs`) pays the network fee. It builds the one allowed
+  transaction itself and never signs anything a browser sends. It needs `SUI_SPONSOR_KEY` in the Netlify site's environment
+  variables; without it, the game shows the player how to pay the fee with free test coins.
+- **A passkey belongs to its web address.** Accounts made on one domain do not work on another, so the final domain has to be
+  chosen before real players sign up on mainnet.
+- **Publishing:** `node tools/sui-faucet.mjs` then `node tools/sui-publish.mjs` (in `game3d/`). Checks: `node tools/suicheck.mjs`.
 
 **The whole loop.** `node tools/loop.mjs` plays it through with no shortcuts: from a fresh map the convoy drives itself to a cave, goes
 in, Lofi (a bot) and the archers win the fight, back on the map the cave has sunk, the loot is counted and a new cave rises; three
@@ -172,6 +189,7 @@ Shortcuts: `?boss` jumps to the RIMEJAWs, `?wave=4` starts at the icefall wave, 
 |---|---|
 | `game3d/` | The game: 3D, Three.js + TypeScript + Vite. Every model and animation is built in code. |
 | `game/` | The original 2D version (Phaser), kept as the gameplay reference. `npm run dev` → http://localhost:5199 |
+| `move/` | The Sui contract for Yeti Commanders. |
 | `docs/` | Game design, the 3D build spec, screenshots. |
 | `tools/` | Small headless-browser helper used for testing. |
 

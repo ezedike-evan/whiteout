@@ -1,0 +1,45 @@
+// Which Sui network this build talks to, and the little that can be known without loading the Sui SDK.
+//
+// VITE_SUI_NETWORK is the one switch: unset or "testnet" means testnet; "mainnet" means mainnet. Set it in game3d/.env
+// for local work and in the Netlify site's environment variables for the live site. Contract addresses per network are
+// in deployments.json, written by tools/sui-publish.mjs; a network with none shows Commanders as "not open yet".
+
+import deployments from "./deployments.json";
+
+export type Network = "testnet" | "mainnet";
+export interface Deployment {
+  packageId: string;
+  collectionId: string;
+}
+
+export const NETWORK: Network = import.meta.env.VITE_SUI_NETWORK === "mainnet" ? "mainnet" : "testnet";
+export const DEPLOYMENT: Deployment | null = (deployments as Record<Network, Deployment | null>)[NETWORK];
+export const RPC = `https://fullnode.${NETWORK}.sui.io:443`;
+export const SPONSOR_URL = "/api/sponsor";
+
+/** The player's account as remembered in this browser. Only public things: the key never leaves their device. */
+export interface Account {
+  publicKey: string;
+  credentialId?: string;
+  address: string;
+}
+
+const KEY = "whiteout.account";
+
+export function loadAccount(): Account | null {
+  try {
+    const a = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    return a && typeof a.publicKey === "string" && /^0x[0-9a-f]{64}$/.test(a.address) ? a : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAccount(a: Account | null) {
+  try {
+    if (a) localStorage.setItem(KEY, JSON.stringify(a));
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* storage blocked: the account is recovered from the passkey next time */
+  }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "whiteout"
+edition = "2024.beta"
+
+# The framework is pinned to the release that matches the compiler used to build this (sui 1.61.2), so the build is
+# reproducible. Published bytecode links against the framework already on chain, which only ever grows.
+[dependencies]
+Sui = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/sui-framework", rev = "testnet-v1.61.2" }
+
+[addresses]
+whiteout = "0x0"

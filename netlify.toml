@@ -5,4 +5,8 @@
   publish = "dist"
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "22"
+
+# /api/sponsor (game3d/netlify/functions) pays a player's fee for their free Commander.
+[functions]
+  node_bundler = "esbuild"

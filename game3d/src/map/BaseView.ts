@@ -1,5 +1,5 @@
-// The base screen (M10): Lofi's lodge with three rooms. The mansion trains the archers, the vault shows the loot and the last
-// fights, the barracks recruits soldiers. It reads and changes a Profile (see sim/Economy.ts) and tells the map when something
+// The base screen (M10): Lofi's lodge with four rooms. The mansion trains the archers, the vault shows the loot and the last
+// fights, the barracks recruits soldiers, and the commander room (CommanderRoom.ts) is where a Yeti Commander joins. It reads and changes a Profile (see sim/Economy.ts) and tells the map when something
 // changed; it knows nothing about the 3D scene.
 //
 // Look: the game's own HUD (Lilita One, dark navy panel, gold as the one accent, one corner radius of 12 px). Gold buttons carry
@@ -8,12 +8,14 @@
 import { archerStats, ECON, recruit, trucksFor, upgrade, upgradeCost, type Profile } from "../sim/Economy";
 import { BOWMEN } from "../sim/Bowmen";
 import { ARCHER_SLOTS } from "../world/layout";
+import { CommanderRoom } from "./CommanderRoom";
 
-type Tab = "mansion" | "vault" | "barracks";
+type Tab = "mansion" | "vault" | "barracks" | "commander";
 const TABS: { id: Tab; label: string }[] = [
   { id: "mansion", label: "MANSION" },
   { id: "vault", label: "VAULT" },
   { id: "barracks", label: "BARRACKS" },
+  { id: "commander", label: "COMMANDER" },
 ];
 
 const CSS = `
@@ -23,7 +25,7 @@ const CSS = `
 .bv header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .bv h2 { margin:0; font:inherit; font-size:30px; color:#ffd166; text-shadow:0 2px 0 #14182b; }
 .bv .pill { padding:6px 14px; border-radius:12px; background:#1b2244; color:#ffd166; font-size:20px; white-space:nowrap; }
-.bv nav { display:flex; gap:8px; margin:14px 0 16px; }
+.bv nav { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 16px; }
 .bv nav button { flex:1; padding:9px 6px; border-radius:12px; border:2px solid #3a4673; background:transparent; color:#bfd3f3; font:inherit; font-size:18px; cursor:pointer; }
 .bv nav button[aria-selected=true] { background:#ffd166; border-color:#ffd166; color:#14182b; }
 .bv nav button:hover:not([aria-selected=true]) { border-color:#ffd166; color:#f4f8ff; }
@@ -43,9 +45,17 @@ const CSS = `
 .bv .runs { display:flex; flex-direction:column; gap:8px; margin:0; padding:0; list-style:none; }
 .bv .runs li { display:grid; grid-template-columns:70px 90px 1fr; gap:10px; font:600 16px/1.2 system-ui,sans-serif; color:#f4f8ff; letter-spacing:0; }
 .bv .runs .w { color:#ffd166; } .bv .runs .l { color:#ff8a96; } .bv .runs .r { color:#bfd3f3; }
+.bv .row { display:flex; flex-wrap:wrap; gap:10px; }
+.bv .alt { padding:12px 18px; border-radius:12px; border:2px solid #3a4673; background:transparent; color:#f4f8ff; font:inherit; font-size:20px; cursor:pointer; }
+.bv .alt:hover:not(:disabled) { border-color:#ffd166; }
+.bv .alt:disabled { color:#9fb0d4; cursor:default; }
+.bv .powers { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+.bv .powers .stat.mine { background:#2a2f4f; box-shadow:inset 0 0 0 2px #ffd166; }
+.bv .powers strong { display:block; font-size:20px; }
+.bv code { font:600 13px/1.5 ui-monospace,monospace; color:#f4f8ff; word-break:break-all; user-select:all; }
 .bv .close { margin-top:16px; background:none; border:0; color:#bfd3f3; font:600 14px system-ui,sans-serif; cursor:pointer; padding:6px 0; letter-spacing:0; }
 .bv .close:hover { color:#f4f8ff; }
-@media (max-width:560px) { .bv .stats { grid-template-columns:repeat(2,1fr); } .bv .big { font-size:38px; } }
+@media (max-width:560px) { .bv .stats { grid-template-columns:repeat(2,1fr); } .bv .powers { grid-template-columns:1fr; } .bv .big { font-size:38px; } }
 `;
 
 export class BaseView {
@@ -53,6 +63,7 @@ export class BaseView {
   tab: Tab = "mansion";
   private card = document.createElement("div");
   private msg = "";
+  readonly room: CommanderRoom;
   /** Called after the profile changed (spent, recruited, trained), so the map can save and update the convoy. */
   onChange: () => void = () => {};
 
@@ -60,6 +71,11 @@ export class BaseView {
     root: HTMLElement,
     private profile: () => Profile,
   ) {
+    this.room = new CommanderRoom(
+      this.profile,
+      () => this.onChange(),
+      () => this.refresh(),
+    );
     const css = document.createElement("style");
     css.textContent = CSS;
     document.head.append(css);
@@ -128,9 +144,10 @@ export class BaseView {
 
   private render() {
     const p = this.profile();
-    const s = archerStats(p.level);
-    const dmg = (l: number) => Math.round(BOWMEN.damage * archerStats(l).damageMul);
-    const cd = (l: number) => (BOWMEN.cooldown * archerStats(l).cooldownMul).toFixed(1);
+    const power = p.commander?.power;
+    const s = archerStats(p.level, power);
+    const dmg = (l: number) => Math.round(BOWMEN.damage * archerStats(l, power).damageMul);
+    const cd = (l: number) => (BOWMEN.cooldown * archerStats(l, power).cooldownMul).toFixed(1);
     let body = "";
     if (this.tab === "mansion") {
       const cost = upgradeCost(p.level);
@@ -157,6 +174,8 @@ export class BaseView {
         <div class="big">${p.loot} LOOT</div>
         <div class="sub">${p.earned} earned so far, ${p.cleared} cave${p.cleared === 1 ? "" : "s"} cleared. Loot buys soldiers in the barracks and training in the mansion.</div>
         ${runs}`;
+    } else if (this.tab === "commander") {
+      body = this.room.html();
     } else {
       const full = p.soldiers + ECON.recruitBatch > ECON.maxSoldiers;
       const act = full ? this.button("BARRACKS FULL", "none", false) : p.loot >= ECON.recruitCost ? this.button(`RECRUIT ${ECON.recruitBatch} FOR ${ECON.recruitCost} LOOT`, "recruit", true) : this.button(`NEED ${ECON.recruitCost - p.loot} MORE LOOT`, "recruit", false);
@@ -179,6 +198,7 @@ export class BaseView {
       });
     this.card.querySelector('[data-act="train"]')?.addEventListener("click", () => this.train());
     this.card.querySelector('[data-act="recruit"]')?.addEventListener("click", () => this.recruit());
+    if (this.tab === "commander") this.room.bind(this.card);
     this.card.querySelector('[data-act="close"]')?.addEventListener("click", () => this.close());
   }
 }

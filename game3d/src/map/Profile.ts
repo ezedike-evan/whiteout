@@ -2,6 +2,7 @@
 // `?soldiers=N`) turns saving off and starts from a fresh base each time, so a check or a test never touches a real base.
 
 import { newProfile, sanitize, type Profile } from "../sim/Economy";
+import { NETWORK } from "../chain/config";
 
 const KEY = "whiteout.profile";
 
@@ -11,7 +12,10 @@ export function loadProfile(q?: URLSearchParams): Profile {
   if (profileOff(q)) return newProfile();
   try {
     const v = localStorage.getItem(KEY);
-    return v ? sanitize(JSON.parse(v)) : newProfile();
+    const p = v ? sanitize(JSON.parse(v)) : newProfile();
+    // A test-network Commander means nothing after the switch to mainnet.
+    if (p.commander && p.commander.net !== NETWORK) p.commander = null;
+    return p;
   } catch {
     return newProfile();
   }

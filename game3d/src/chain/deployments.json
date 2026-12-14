@@ -1,0 +1,7 @@
+{
+  "testnet": {
+    "packageId": "0x05e1d9e680b86a4ef4f3300339039e817fd1841133e25b25c505940a524a7069",
+    "collectionId": "0xacbdf778f96d9f62085946d5132ac7a65f42fa46cb7b20b27817e14f4cbe4804"
+  },
+  "mainnet": null
+}
