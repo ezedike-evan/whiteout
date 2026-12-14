@@ -193,7 +193,7 @@ in, Lofi (a bot) and the archers win the fight, back on the map the cave has sun
 times in a row, then a lost fight, which leaves the cave standing and the loot alone (33 checks, about 6 minutes).
 
 ![Archers on the ledges](docs/media/map/16-archers-ledges.png)
-![A volley coming down](docs/media/map/17-archers-volley.png)
+![A called volley coming down on the gold ring](docs/media/map/17-archers-volley.png)
 
 ![Tier 1 cave](docs/media/map/11-cave-tier1.png)
 ![Tier 5 cave](docs/media/map/15-cave-tier5.png)
