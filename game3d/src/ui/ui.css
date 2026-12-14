@@ -456,7 +456,7 @@
   --fs: 20px;
   --st: 6px;
   left: 640px;
-  top: 540px;
+  top: 34px;
   color: var(--gold);
   animation: wo-breathe 900ms ease-in-out infinite alternate;
 }

@@ -1,10 +1,11 @@
-// ?map: the overworld on its own, with a debug overlay (fps, position, biome, minimap), so the map and the
-// vehicle can be looked at and tested before the convoy and outposts exist.
+// ?map: the overworld. The player sees the loot count, a line saying what to do next and the minimap; ?debug (or P) adds
+// the developer panel (fps, position, biome) and the full list of keys.
 //
 // Default: drive the snow truck. W / S gas and brake (reverse), A / D steer, Space handbrake, C chase / cab / overview
 // camera, mouse wheel zooms, mouse looks around (it drifts back), R puts the truck back on the plateau.
 // V switches to a free-fly camera (WASD, Space / E up, C / Q down, Shift fast, wheel speed, F walk). ?fly starts there.
-// 1-5 jump to a place, P hides the overlay. A gamepad drives too: left stick steers, RT gas, LT brake, A handbrake, Y camera.
+// 1-5 jump to a place, P shows the developer panel. A gamepad drives too: left stick steers, RT gas, LT brake, A handbrake,
+// Y camera, X to drive to the nearest cave and to go in.
 
 import * as THREE from "three";
 import { fitStage } from "../core/fit";
@@ -102,7 +103,7 @@ export class MapView {
   private camPos = new THREE.Vector3();
   private snapCam = true;
   private fov = 66;
-  private pad = { camHeld: false };
+  private pad = { camHeld: false, goHeld: false };
   private pos = new THREE.Vector3(0, 30, 70);
   private yaw = 0;
   private pitch = -0.28;
@@ -119,7 +120,7 @@ export class MapView {
   private last = performance.now();
   private hud = { frames: 0, ms: 0, fps: 0, avg: 0, shown: 0 };
   private quality = { auto: !new URLSearchParams(location.search).has("noauto"), scale: 1, bad: 0, frames: 0, ms: 0 };
-  private showOverlay = true;
+  private showOverlay = false;
   private shotMode = false;
 
   constructor(canvas: HTMLCanvasElement, stageEl: HTMLElement, ui: HTMLElement) {
@@ -167,8 +168,9 @@ export class MapView {
     }
     if (q.has("walk")) this.mode = "walk";
     this.shotMode = q.has("clean");
-    if (this.shotMode) this.setOverlay(false);
     this.buildHud(ui);
+    this.clean(this.shotMode);
+    if (q.has("debug") && !this.shotMode) this.setOverlay(true);
     this.resume(q);
     // Back from a card payment (`?map&bought`): open the Commander room and wait for it to be minted.
     if (q.has("bought")) {
@@ -192,6 +194,12 @@ export class MapView {
       .mh { position:absolute; inset:0; pointer-events:none; font:400 26px/1.1 'Lilita One',system-ui,sans-serif; color:#f4f8ff; letter-spacing:.03em; }
       .mh .prompt { position:absolute; left:50%; bottom:92px; transform:translateX(-50%); padding:12px 22px; border-radius:14px; background:rgba(13,17,36,.82); border:3px solid var(--tier,#ffd166); pointer-events:auto; cursor:pointer; display:none; text-align:center; text-shadow:0 2px 0 #14182b; }
       .mh .prompt small { display:block; margin-top:4px; font:600 14px/1.2 system-ui,sans-serif; color:#bfd3f3; letter-spacing:0; }
+      .mh .goal { position:absolute; left:14px; top:14px; width:min(330px,46vw); padding:12px 16px 13px; border-radius:12px; background:rgba(13,17,36,.82); }
+      .mh .goal.under { top:232px; }
+      .mh .goal b { display:block; font-weight:400; font-size:22px; color:#ffd166; text-shadow:0 2px 0 #14182b; }
+      .mh .goal p { margin:6px 0 0; font:600 15px/1.45 system-ui,sans-serif; color:#f4f8ff; letter-spacing:0; }
+      .mh .goal .keys { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:9px; font:600 13px/1.4 system-ui,sans-serif; color:#bfd3f3; letter-spacing:0; }
+      .mh .goal kbd { font:inherit; padding:0 6px; border-radius:5px; background:#1b2244; color:#f4f8ff; }
       .mh .toast { position:absolute; left:50%; top:70px; transform:translateX(-50%); padding:10px 20px; border-radius:12px; background:rgba(13,17,36,.85); border:3px solid #ffd166; display:none; text-shadow:0 2px 0 #14182b; }
       .mh .basebtn { position:absolute; right:16px; top:56px; padding:6px 14px; border-radius:12px; border:2px solid #ffd166; background:rgba(13,17,36,.78); color:#ffd166; font:inherit; font-size:18px; cursor:pointer; pointer-events:auto; text-shadow:0 2px 0 #14182b; }
       .mh .basebtn:hover { background:#ffd166; color:#14182b; text-shadow:none; }
@@ -200,6 +208,8 @@ export class MapView {
     document.head.append(css);
     const root = document.createElement("div");
     root.className = "mh";
+    this.goal = document.createElement("div");
+    this.goal.className = "goal";
     this.prompt = document.createElement("div");
     this.prompt.className = "prompt";
     this.prompt.addEventListener("click", () => this.enterCave());
@@ -227,13 +237,14 @@ export class MapView {
       saveProfile(this.profile);
       this.updateHud(true);
     };
-    root.append(this.prompt, this.toast, this.lootPill, this.baseBtn);
+    root.append(this.goal, this.prompt, this.toast, this.lootPill, this.baseBtn);
     ui.append(root);
     this.updateHud(true);
   }
 
   private lootPill!: HTMLElement;
   private baseBtn!: HTMLButtonElement;
+  private goal!: HTMLElement;
   private hudKey = "";
 
   private say(text: string, seconds = 4) {
@@ -246,9 +257,11 @@ export class MapView {
     if (this.time > this.toastUntil) this.toast.style.display = "none";
     const locked = this.lockedId !== null ? this.outposts.get(this.lockedId) : undefined;
     const ready = this.pilot.state === "arrived" && !!locked;
-    const key = `${ready}:${locked?.tier}:${this.loot}:${this.cleared}`;
+    const pad = !!navigator.getGamepads?.().find((g) => g?.connected);
+    const key = `${ready}:${locked?.tier}:${this.loot}:${this.cleared}:${this.pilot.state}:${pad}`;
     if (key === this.hudKey && !force) return;
     this.hudKey = key;
+    this.showGoal(pad, locked?.tier);
     this.prompt.style.display = ready ? "block" : "none";
     if (ready && locked) {
       this.prompt.style.setProperty("--tier", tierCss(locked.tier));
@@ -256,6 +269,25 @@ export class MapView {
     }
     this.lootPill.textContent = `LOOT ${this.loot} · CAVES CLEARED ${this.cleared}`;
     this.base?.refresh();
+  }
+
+  /** One sentence on what to do next, and only the keys that matter. */
+  private showGoal(pad: boolean, tier: number | undefined) {
+    const k = (s: string) => `<kbd>${s}</kbd>`;
+    const go = pad ? k("X") : k("O");
+    const state = this.pilot.state;
+    const next =
+      state === "driving" && tier
+        ? `Driving to a tier ${tier} cave. Steer or brake to take the wheel back.`
+        : state === "arrived" && tier
+          ? `You are at the cave. Go in with ${pad ? k("X") : k("Enter")}.`
+          : state === "stuck" || state === "noRoute"
+            ? `No way through to that cave. Pick another with ${go}.`
+            : this.cleared === 0
+              ? `Snowbeasts hold the caves. Press ${go} to drive to the nearest one${pad ? "." : ", or click a dot on the small map."}`
+              : `Press ${go} for the next cave. Higher tiers pay more loot.`;
+    const keys = pad ? [`${k("RT")} drive`, `${k("Y")} camera`] : [`${k("W A S D")} drive`, `${k("B")} your base`, `${k("C")} camera`];
+    this.goal.innerHTML = `<b>CLEAR THE CAVES</b><p>${next}</p><div class="keys">${keys.map((x) => `<span>${x}</span>`).join("")}</div>`;
   }
 
   private persist() {
@@ -650,9 +682,11 @@ export class MapView {
     }
   }
 
+  /** The developer panel and the long key list. The minimap is part of the game and stays. */
   private setOverlay(on: boolean) {
     this.showOverlay = on;
-    this.overlay.style.display = on ? "block" : "none";
+    this.panel.style.display = this.hint.style.display = on ? "block" : "none";
+    this.goal?.classList.toggle("under", on);
   }
 
   // ------------------------------------------------------------------ frame
@@ -700,6 +734,12 @@ export class MapView {
       const y = !!pad.buttons[3]?.pressed;
       if (y && !this.pad.camHeld) this.camMode = (this.camMode + 1) % 3;
       this.pad.camHeld = y;
+      const x = !!pad.buttons[2]?.pressed;
+      if (x && !this.pad.goHeld && !this.base.isOpen) {
+        if (this.pilot.state === "arrived") this.enterCave();
+        else if (this.pilot.state !== "driving") this.lockCave();
+      }
+      this.pad.goHeld = x;
     }
     // Only the truck when it is being driven.
     if (this.control !== "drive") return { throttle: 0, steer: 0, handbrake: false };
@@ -1086,9 +1126,13 @@ export class MapView {
   }
 
   private updateOverlay() {
-    if (!this.showOverlay) return;
+    if (this.shotMode) return;
     this.drawMarks();
     const p = this.control === "drive" ? this.truckView.root.position : this.pos;
+    const k = this.mini.parentElement!.clientWidth || 176;
+    this.miniDot.style.left = `${((p.x / MAP.size + 0.5) * k).toFixed(1)}px`;
+    this.miniDot.style.top = `${((p.z / MAP.size + 0.5) * k).toFixed(1)}px`;
+    if (!this.showOverlay) return;
     const t = this.terrain;
     const yawNow = this.control === "drive" ? this.truck.s.yaw : this.yaw;
     const heading = ((((-yawNow * 180) / Math.PI) % 360) + 360) % 360;
@@ -1105,9 +1149,6 @@ export class MapView {
           `soldiers ${this.convoy.soldiers}${profileOff() ? " (- / = to change)" : ""} · ${this.convoy.trucks} truck${this.convoy.trucks === 1 ? "" : "s"}  camera ${["chase", "cab", "overview"][this.camMode]}`
         : `${this.mode} · speed ${this.speed.toFixed(0)} m/s`) +
       this.outpostLine();
-    const k = this.mini.parentElement!.clientWidth || 176;
-    this.miniDot.style.left = `${((p.x / MAP.size + 0.5) * k).toFixed(1)}px`;
-    this.miniDot.style.top = `${((p.z / MAP.size + 0.5) * k).toFixed(1)}px`;
   }
 
   private outpostLine(): string {
@@ -1393,9 +1434,12 @@ export class MapView {
     };
   }
 
+  /** Screenshots: nothing on screen but the game's loot count and messages. */
   clean(on: boolean) {
     this.shotMode = on;
-    this.setOverlay(!on);
+    this.setOverlay(false);
+    this.overlay.style.display = on ? "none" : "block";
+    this.goal.style.display = on ? "none" : "block";
   }
 }
 
