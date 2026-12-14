@@ -35,6 +35,7 @@ const PAL = {
   snowShade: c(0xd5e3fb),
   hollow: c(0xaec6ee),
   warm: c(0xf7f1e8),
+  powder: c(0xfdfeff),
   rock: c(0x6f7fb0),
   rockDark: c(0x48527f),
   peak: c(0xe9f2ff),
@@ -220,7 +221,8 @@ export class Terrain {
     return forest > 0.5 ? "pine forest" : "snowfield";
   }
 
-  private colorAt(x: number, z: number, h: number, n: THREE.Vector3, out: THREE.Color): THREE.Color {
+  /** The ground's color at a spot (the scenery tints its marks on the snow from it). */
+  colorAt(x: number, z: number, h: number, n: THREE.Vector3, out: THREE.Color): THREE.Color {
     const slope = 1 - n.y; // 0 flat, 1 vertical
     const lake = this.lakeAt(x, z);
     const d = Math.hypot(x, z);
@@ -228,6 +230,13 @@ export class Terrain {
     const dune = fbm(x / 70, z / 70, this.seed + 2, 3);
     const tone = dune > 0.56 ? 0 : dune > 0.44 ? 1 : 2;
     out.copy(tone === 0 ? PAL.snow : tone === 1 ? PAL.snowShade : PAL.hollow);
+    // Smaller patches over the three tones, drawn out along the wind: scoured crust (bluer) and fresh powder (whiter),
+    // so no stretch of snow is one flat color.
+    const u = x * 0.81 + z * 0.58;
+    const v = z * 0.81 - x * 0.58;
+    const patch = fbm(u / 34 + 7, v / 13 - 3, this.seed + 33, 2);
+    out.lerp(PAL.hollow, smooth(0.57, 0.66, patch) * 0.65);
+    out.lerp(PAL.powder, smooth(0.43, 0.34, patch) * 0.8);
     // High ground goes whiter and icier.
     out.lerp(PAL.peak, smooth(30, 90, h) * 0.8);
     // Steep faces show bare rock, darker the steeper.
@@ -236,7 +245,7 @@ export class Terrain {
     // The lakes.
     if (lake > 0.02) out.lerp(lake > 0.6 ? PAL.ice : PAL.snowShade, smooth(0.02, 0.7, lake)).lerp(PAL.iceDeep, smooth(0.8, 1, lake) * 0.35);
     // The plateau is a touch warmer, so it reads as a place.
-    out.lerp(PAL.warm, 1 - smooth(MAP.plateauR - 6, MAP.plateauR + 24, d));
+    out.lerp(PAL.warm, (1 - smooth(MAP.plateauR - 6, MAP.plateauR + 24, d)) * 0.4);
     return out;
   }
 

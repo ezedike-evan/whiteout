@@ -45,7 +45,7 @@ export class Entities {
    * cause a hitch when it appears mid-fight.
    */
   prewarm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
-    const temp: Array<Model<EnemyView> | Model<BossView>> = [this.models.enemy("imp"), this.models.enemy("archer"), this.models.enemy("brute"), this.models.boss()];
+    const temp: Array<Model<EnemyView> | Model<BossView>> = [this.models.enemy("imp"), this.models.enemy("archer"), this.models.enemy("brute"), this.models.enemy("bomber"), this.models.boss()];
     for (const t of temp) this.group.add(t.root);
     const armsWere = this.arms?.root.visible ?? false;
     if (this.arms) this.arms.root.visible = true;

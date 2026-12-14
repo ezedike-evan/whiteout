@@ -3,6 +3,7 @@
 import type { BossView, CubView, EnemyKind, EnemyView, PlayerView } from "../../sim/views";
 import { ArcherModel } from "./archer";
 import { BruteModel } from "./brute";
+import { CinderModel } from "./cinder";
 import { CubModel } from "./cub";
 import { FpArmsModel } from "./fparms";
 import { ImpModel } from "./imp";
@@ -28,10 +29,7 @@ export const MODELS: ModelSet = {
     if (kind === "imp") return new ImpModel();
     if (kind === "archer") return new ArcherModel();
     if (kind === "brute") return new BruteModel();
-    // The Cinder is an imp grown fat on embers (its blast ring is drawn with the telegraphs).
-    const cinder = new ImpModel();
-    cinder.root.scale.setScalar(1.3);
-    return cinder;
+    return new CinderModel(); // the walking coal bomb (its blast ring is drawn with the telegraphs)
   },
   boss: () => new RimejawModel(),
 };

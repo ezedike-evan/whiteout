@@ -25,6 +25,7 @@ import { loadProfile, profileOff, saveProfile } from "./Profile";
 import { ACCOUNT_EVENT, loadAccount } from "../chain/config";
 import { AccountPanel } from "../ui/account";
 import { createOutpostView, tierColor, tierCss, type OutpostView } from "./OutpostModel";
+import { Scenery } from "./Scenery";
 import { MAP, Terrain, type Biome } from "./Terrain";
 import { WHEEL, WHEEL_POS, createTruckView, type TruckView } from "./TruckModel";
 
@@ -51,6 +52,8 @@ export class MapView {
   ready = false;
   readonly stage: Stage;
   readonly terrain: Terrain;
+  /** The ruins, fences and drifts: looks only, nothing the truck can hit. */
+  readonly scenery: Scenery;
   readonly camera = new THREE.PerspectiveCamera(66, 16 / 9, 0.2, VIEW_RANGE.far);
   readonly places: Place[] = [];
 
@@ -135,7 +138,8 @@ export class MapView {
     scene.background = new THREE.Color(HAZE);
     this.terrain = new Terrain(Number(q.get("seed") ?? 7) | 0);
     this.sky.mesh.renderOrder = 3;
-    scene.add(this.terrain.group, this.sky.mesh, this.weather.snow);
+    this.scenery = new Scenery(this.terrain);
+    scene.add(this.terrain.group, this.scenery.group, this.sky.mesh, this.weather.snow);
     this.outposts = new Outposts(this.outpostWorld(), this.terrain.seed, Math.max(0, Number(q.get("outposts") ?? OUTPOST.count) | 0));
     this.env = {
       heightAt: (x, z) => this.terrain.heightAt(x, z),
@@ -717,6 +721,7 @@ export class MapView {
     }
     const t = this.terrain;
     this.hud.shown = t.cull(this.pos.x, this.pos.z, VIEW_RANGE.fogFar + 20);
+    this.scenery.update(dt, this.camera.position, this.convoy.all(), this.outposts.list, this.outposts.version);
     this.weather.update(this.time);
     this.sky.setTime(this.time);
     const r = this.stage.renderer;
