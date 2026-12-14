@@ -25,7 +25,7 @@ import { jarvis, rank, scoreTarget } from "./sim/Jarvis";
 import { Entities } from "./render/Entities";
 import { FxRender } from "./render/FxRender";
 import { createStage, type Stage } from "./render/stage";
-import { drawShadows, drawTelegraphs } from "./render/Telegraphs";
+import { drawShadows, drawTelegraphs, drawVolleyRing } from "./render/Telegraphs";
 import type { CreateUI, HudState, ScreenPt, Settings, UI } from "./ui/contract";
 import { Boss } from "./sim/Boss";
 import { caveSpec, TIER_COLOR, type CaveSpec } from "./sim/CaveSpec";
@@ -54,6 +54,7 @@ const NO_INPUT = (): Actions => ({
   dodge: false,
   toss: false,
   order: false,
+  volley: false,
   pause: false,
   camera: false,
   lock: false,
@@ -229,6 +230,7 @@ export class Game {
       lockOn2: null,
       cub: { hp: 1, maxHp: 1, down: false, order: "attack", tossCd: 0, healCd: 0 },
       keys: { toss: "E" },
+      volley: { on: false, charge: 0, key: "F" },
       hints: [],
       title: { phase: "pick", slots: [null, null] },
       wave: 0,
@@ -586,6 +588,7 @@ export class Game {
     d.begin();
     this.walls.begin();
     drawShadows(arena, d, alpha);
+    if (play) drawVolleyRing(arena, d, this.fxTime, alpha);
     if (play) drawTelegraphs(arena, d, this.walls, this.fxTime, alpha);
     this.fxRender.update(fxDt, d, camera);
     d.end();
@@ -643,6 +646,8 @@ export class Game {
     h.cub.order = c.order;
     h.cub.tossCd = c.tossCd;
     h.cub.healCd = c.healCd;
+    h.volley.on = a.bowmen.count > 0;
+    h.volley.charge = a.charge;
     this.fillControls(h);
     h.wave = a.wave;
     h.bossStage = a.bossStage;
@@ -707,6 +712,7 @@ export class Game {
     const devs = this.playerDevs();
     const both = (act: ButtonAct) => [...new Set(devs.map((d) => label(d, act)))].join("/");
     h.keys.toss = both("toss");
+    h.volley.key = both("volley");
     h.title.phase = this.titlePhase;
     h.title.slots[0] = this.joined[0] ? this.input.devName(this.joined[0]) : null;
     h.title.slots[1] = this.joined[1] ? this.input.devName(this.joined[1]) : null;
@@ -722,12 +728,12 @@ export class Game {
       return names.every((n) => n.length === 1) ? names.join("") : names.join("/");
     };
     const padLine = (prefix: string, look: boolean) =>
-      `${prefix}LEFT STICK move   ${look ? "RIGHT STICK look   " : ""}${padName(b.pad.dodge)} dodge   ${padName(b.pad.light)} attack   ${padName(b.pad.heavy)} heavy   ${padName(b.pad.toss)} yeti toss   ${padName(b.pad.order)} order   ${look ? `${padName(b.pad.camera)} camera   ` : ""}${padName(b.pad.lock)} lock   START pause`;
+      `${prefix}LEFT STICK move   ${look ? "RIGHT STICK look   " : ""}${padName(b.pad.dodge)} dodge   ${padName(b.pad.light)} attack   ${padName(b.pad.heavy)} heavy   ${padName(b.pad.toss)} yeti toss   ${padName(b.pad.order)} order   ${padName(b.pad.volley)} volley   ${look ? `${padName(b.pad.camera)} camera   ` : ""}${padName(b.pad.lock)} lock   START pause`;
     const keyLine = (prefix: string, sc: KeyScheme) => {
       const k = b.keys[sc];
       const n = (a: ButtonAct) => keyName(k[a]);
       const solo = sc === "solo";
-      return `${prefix}${moveKeys(sc)} move   ${solo ? "MOUSE look   " : ""}${n("dodge")} dodge   ${solo ? "CLICK/" : ""}${n("light")} attack   ${solo ? "RIGHT CLICK/" : ""}${n("heavy")} heavy   ${n("toss")} toss   ${n("order")} order   ${solo ? `${n("camera")} camera   ` : ""}${n("lock")} lock   ESC pause`;
+      return `${prefix}${moveKeys(sc)} move   ${solo ? "MOUSE look   " : ""}${n("dodge")} dodge   ${solo ? "CLICK/" : ""}${n("light")} attack   ${solo ? "RIGHT CLICK/" : ""}${n("heavy")} heavy   ${n("toss")} toss   ${n("order")} order   ${n("volley")} volley   ${solo ? `${n("camera")} camera   ` : ""}${n("lock")} lock   ESC pause`;
     };
     h.hints = devs.map((d, i) => {
       const prefix = this.arena.coop ? `P${i + 1}   ` : "";

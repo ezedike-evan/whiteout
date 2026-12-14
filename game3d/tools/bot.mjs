@@ -23,6 +23,7 @@ export async function installBot(b, { god = true, speed = 1, attack = true } = {
       let best = es[0], bd = 1e9;
       for (const e of es) { const d = Math.hypot(e.x - p.x, e.z - p.z); if (d < bd) { bd = d; best = e; } }
       g.rig.yaw = Math.atan2(best.z - p.z, best.x - p.x);
+      if (g.arena.volleyReady) g.input.inject("volley");
       const reach = 1.25 + best.r;
       g.input.virtualStick = bd > reach ? { x: 0, y: 1 } : { x: 0, y: 0 };
       n++;

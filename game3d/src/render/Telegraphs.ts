@@ -7,6 +7,7 @@ import { COLOR, m, TUNE } from "../config";
 import { Boss } from "../sim/Boss";
 import { Enemy } from "../sim/Enemy";
 import { Arena, ICEFALL } from "../world/Arena";
+import { VOLLEY } from "../sim/Bowmen";
 import { ARROW_SHAFT, type Decals, type Walls } from "./Decals";
 
 const EMBER = COLOR.ember;
@@ -18,6 +19,27 @@ const LINE = 3;
 
 /** Shadow shrink with height, as the 2D sprites did: 1 / (1 + lift / 140 px). */
 const shrink = (y: number) => 1 / (1 + y / m(140));
+
+/** Where the archers' arrows will land (meter full), and where they are landing (volley called). */
+export function drawVolleyRing(arena: Arena, decals: Decals, time: number, alpha: number) {
+  // A gold streak behind every arrow in the air.
+  for (const a of arena.bowmen.arrows) {
+    if (a.state !== "fly") continue;
+    const x = a.px + (a.x - a.px) * alpha;
+    const y = a.py + (a.y - a.py) * alpha;
+    const z = a.pz + (a.z - a.pz) * alpha;
+    for (let i = 1; i <= 4; i++) {
+      const k = i * 0.035;
+      decals.orb(x - a.vx * k, y - a.vy * k, z - a.vz * k, 0.2 - i * 0.03, COLOR.gold, 0.6 - i * 0.12);
+    }
+  }
+  const falling = arena.bowmen.area;
+  if (!falling && (!arena.volleyReady || arena.player.dead || (arena.state !== "fight" && arena.state !== "between"))) return;
+  const at = falling ?? arena.volleyAim();
+  const pulse = 0.5 + 0.5 * Math.sin(time * 6);
+  decals.disc(at.x, at.z, VOLLEY.radius, COLOR.gold, 1, falling ? 0.16 : 0.05 + 0.04 * pulse, 0);
+  decals.ring(at.x, at.z, VOLLEY.radius, 0.14, COLOR.gold, falling ? 0.95 : 0.45 + 0.3 * pulse, 0.05);
+}
 
 export function drawShadows(arena: Arena, decals: Decals, alpha: number) {
   const c = arena.cub;

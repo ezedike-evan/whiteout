@@ -231,6 +231,11 @@ export class Hud {
   private readonly order: Txt;
   private readonly orderDown: Cls;
   private readonly toss: Badge;
+  private readonly volleyShown: Show;
+  private readonly volleyReady: Cls;
+  private readonly volleyText: Txt;
+  private readonly volleyFill: CSSStyleDeclaration;
+  private volleyAt = -1;
   private readonly heal: Badge;
   private readonly wave: Txt;
   private readonly left: Txt;
@@ -304,6 +309,13 @@ export class Hud {
     const order = label(panels, "wo-order");
     this.order = new Txt(order.text);
     this.orderDown = new Cls(order.box, "is-down");
+
+    // The volley meter, under the Yeti's panel.
+    const volley = el(panels, "div", "wo-volley");
+    this.volleyFill = el(volley, "i", "wo-volley-fill").style;
+    this.volleyText = new Txt(el(volley, "span", "wo-volley-text"));
+    this.volleyShown = new Show(volley, false);
+    this.volleyReady = new Cls(volley, "is-ready");
 
     // Wave, enemies left, combo.
     const corner = el(hud, "div", "wo-group");
@@ -416,6 +428,17 @@ export class Hud {
     this.heal.set(c.healCd, TUNE.heal.cd, c.down, "+");
     this.order.set(c.down ? "DOWN" : ORDER_LABEL[c.order]);
     this.orderDown.set(c.down);
+
+    const v = s.volley;
+    this.volleyShown.set(v.on);
+    const full = v.charge >= 1;
+    this.volleyReady.set(full);
+    this.volleyText.set(full ? `VOLLEY READY - PRESS ${v.key}` : "HIT TO CHARGE VOLLEY");
+    const step = Math.round(v.charge * 50) / 50;
+    if (step !== this.volleyAt) {
+      this.volleyAt = step;
+      this.volleyFill.transform = `scaleX(${step})`;
+    }
 
     // Wave / enemies.
     const waveKey = s.bossStage ? -1 : s.wave * 1000 + s.totalWaves;

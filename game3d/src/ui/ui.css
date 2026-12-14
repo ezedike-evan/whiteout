@@ -321,6 +321,44 @@
 .wo-toss.is-ready .wo-toss-fill {
   background: var(--gold);
 }
+/* The volley meter: gold fills the bar as Lofi lands hits; full, the whole bar turns gold and breathes. */
+.wo-volley {
+  position: absolute;
+  left: 96px;
+  top: 168px;
+  width: 262px;
+  height: 26px;
+  border-radius: 8px;
+  border: 3px solid var(--ink);
+  background: var(--idle);
+  overflow: hidden;
+}
+.wo-volley-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--gold);
+  opacity: 0.55;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.wo-volley-text {
+  position: relative;
+  display: block;
+  font: 400 14px/26px "Lilita One", system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: #f4f8ff;
+  text-shadow: 0 2px 0 #14182b;
+}
+.wo-volley.is-ready {
+  background: var(--gold);
+  animation: wo-breathe 700ms ease-in-out infinite alternate;
+}
+.wo-volley.is-ready .wo-volley-text {
+  color: #14182b;
+  text-shadow: none;
+}
+
 /* Heal badge: the toss badge again, 52 px to the right, in the heal color. */
 .wo-badge-heal {
   left: 348px;

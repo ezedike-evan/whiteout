@@ -8,7 +8,7 @@ import { angleDiff, clamp, dist, norm, type Vec, simRand, simRandom } from "../c
 import { sfx } from "../core/Sfx";
 import type { Actor } from "../sim/Actor";
 import { BOSS_NAME, BOSS_TITLE, Boss } from "../sim/Boss";
-import { Bowmen } from "../sim/Bowmen";
+import { Bowmen, BOWMEN, VOLLEY } from "../sim/Bowmen";
 import { jarvis } from "../sim/Jarvis";
 import { Cub } from "../sim/Cub";
 import { Enemy, type EnemyKind } from "../sim/Enemy";
@@ -112,6 +112,7 @@ const IDLE: Actions = {
   dodge: false,
   toss: false,
   order: false,
+  volley: false,
   pause: false,
   camera: false,
   lock: false,
@@ -135,6 +136,9 @@ export interface Cine {
   dur: number;
   locksInput: boolean;
 }
+
+/** How much each of Lofi's hits adds to the volley meter. */
+const CHARGE: Partial<Record<HitSource, number>> = { lofi: 0.07, heavy: 0.14, toss: 0.12, slam: 0.18, reflect: 0.2 };
 
 export class Arena implements World {
   readonly fx = new Fx();
@@ -179,6 +183,10 @@ export class Arena implements World {
     },
     hit: (e, dmg, dir, kb) => this.hitEnemy(e, Math.max(1, Math.round(dmg)), dir, kb, "arrow"),
   });
+  /** The volley meter, 0 to 1. Lofi's own hits fill it; full, the archers can be called. */
+  charge = 0;
+  /** Seconds a volley press is remembered, so one that lands in a hit-stop is not lost. */
+  private volleyAsked = 0;
   private archerSoldiers = 0;
   private archerDamageMul = 1;
   private archerCooldown: number = this.bowmen.cooldown;
@@ -220,6 +228,8 @@ export class Arena implements World {
   ) {
     // Jarvis picks the archers' targets (?targeting=nearest swaps in the plain chooser, see Game).
     this.bowmen.choose = jarvis;
+    // They wait for Lofi's call: the army is what good fighting earns, not what fights instead.
+    this.bowmen.held = true;
     this.reset();
   }
 
@@ -325,6 +335,8 @@ export class Arena implements World {
     this.wantsRestart = false;
     this.act = null;
     this.leadIdx = 0;
+    this.charge = 0;
+    this.volleyAsked = 0;
     this.bowmen.set(this.archerSoldiers, this.archerCooldown, this.archerDamageMul);
     this.fx.reset();
     // Two players start side by side, a little apart, with the Yeti behind them.
@@ -346,7 +358,7 @@ export class Arena implements World {
     const first = q.has("boss") ? this.waves.length : clamp(Number(q.get("wave") ?? 1) - 1 || 0, 0, this.waves.length);
     // A cave opens with a camera move in from outside; the first wave comes after it.
     if (this.cave) {
-      this.banner(this.cave.name.toUpperCase(), `TIER ${this.cave.tier} CAVE`, false);
+      this.banner(this.cave.name.toUpperCase(), `TIER ${this.cave.tier} CAVE${this.bowmen.count ? " · YOUR HITS CALL THE ARCHERS" : ""}`, false);
       this.cine = { kind: "enter", t: 0, dur: 2.6, locksInput: true };
     }
     this.after(this.cave ? 2.4 : 0.7, () => this.startWave(first));
@@ -652,7 +664,54 @@ export class Arena implements World {
     return n;
   }
 
+  /** Where a volley called by `p` would fall: the locked enemy, else the thickest crowd ahead, else a spot ahead. */
+  volleyAim(p: Player = this.player): Vec {
+    const lock = p.lock;
+    if (lock && lock.targetable) return { x: lock.x, z: lock.z };
+    const f = this.view.forward();
+    let best: Enemy | null = null;
+    let bestScore = 0;
+    for (const e of this.enemies) {
+      if (!e.targetable) continue;
+      const dx = e.x - p.x;
+      const dz = e.z - p.z;
+      const d = Math.hypot(dx, dz);
+      // Ahead means within about 60 degrees of the camera, or right on top of Lofi.
+      if (d > 16 || (d > 3 && (dx * f.x + dz * f.z) / d < 0.5)) continue;
+      let near = 0;
+      for (const o of this.enemies) if (o.targetable && Math.hypot(o.x - e.x, o.z - e.z) <= VOLLEY.radius) near++;
+      const score = near * 100 - d;
+      if (!best || score > bestScore) {
+        best = e;
+        bestScore = score;
+      }
+    }
+    return best ? { x: best.x, z: best.z } : { x: p.x + f.x * 6, z: p.z + f.z * 6 };
+  }
+
+  get volleyReady() {
+    return this.bowmen.count > 0 && this.charge >= 1 && !this.bowmen.area;
+  }
+
+  callVolley(p: Player): boolean {
+    if (!this.volleyReady) return false;
+    this.charge = 0;
+    this.bowmen.volley(this.volleyAim(p));
+    sfx.telegraph();
+    return true;
+  }
+
+  private chargeVolley(source: HitSource) {
+    const gain = CHARGE[source];
+    if (!gain || !this.bowmen.count) return;
+    // Trained archers (and a Quickdraw Commander) shorten their cooldown: here that fills the meter faster.
+    this.charge = Math.min(1, this.charge + (gain * BOWMEN.cooldown) / this.bowmen.cooldown);
+  }
+
   hitEnemy(e: Enemy, dmg: number, dir: Vec, kb: number, source: HitSource) {
+    // RIMEJAW's hide turns some of each arrow: a great army helps a lot against it, but cannot end the fight alone.
+    if (source === "arrow" && e instanceof Boss) dmg = Math.max(1, Math.round(dmg * 0.6));
+    this.chargeVolley(source);
     const big = source === "heavy" || source === "slam" || source === "reflect";
     e.onHit(dmg, dir, kb, source);
     this.fx.number({ x: e.x, y: e.y + e.r * 2.6, z: e.z }, dmg, big, source === "slam" || source === "toss" ? CSS.gold : CSS.snow);
@@ -873,7 +932,7 @@ export class Arena implements World {
         // Lofi waits while the camera is away (this step too, so the skip press is not also a dodge).
         for (const ac of acts) {
           ac.move = { x: 0, z: 0 };
-          ac.light = ac.heavy = ac.dodge = ac.toss = ac.order = ac.lock = false;
+          ac.light = ac.heavy = ac.dodge = ac.toss = ac.order = ac.lock = ac.volley = false;
         }
       }
     }
@@ -902,6 +961,7 @@ export class Arena implements World {
       return;
     }
 
+    this.volleyAsked = acts.some((ac) => ac.volley) ? 0.3 : Math.max(0, this.volleyAsked - realDt);
     this.fx.update(realDt);
     if (this.bossWake >= 0) this.bossWake += realDt;
     if (this.fx.hitstop > 0) {
@@ -922,6 +982,7 @@ export class Arena implements World {
         sfx.ui();
       }
       if (ac.lock) this.cycleLock(p);
+      if (this.volleyAsked > 0 && this.callVolley(p)) this.volleyAsked = 0;
     });
 
     this.players.forEach((p, i) => p.update(dt, acts[i] ?? IDLE));

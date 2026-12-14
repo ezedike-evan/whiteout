@@ -77,6 +77,8 @@ export interface HudState {
   cub: { hp: number; maxHp: number; down: boolean; order: Order; tossCd: number; healCd: number };
   /** Label of the toss button for its cooldown badge (from the bindings and devices in use). */
   keys: { toss: string };
+  /** The archers' volley meter (0..1); `on` only when there are archers. `key` calls it. */
+  volley: { on: boolean; charge: number; key: string };
   /** Controls hint lines (one per player in 2-player mode), already worded for the devices in use. */
   hints: string[];
   /**

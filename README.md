@@ -32,7 +32,7 @@ Open http://localhost:5200. Click the game so the mouse can turn the camera.
 | Dodge roll | A | Space |
 | Yeti throws you | RB | E |
 | Yeti order (attack / guard / follow) | LB | Q |
-| Yeti heal circle (heals anyone standing in it) | LT | R |
+| Call the archers' volley (when the meter is full) | LT | F |
 | First / third person | L3 | C |
 | Lock on | R3 | Tab |
 | Pause | START | Esc |
@@ -56,7 +56,7 @@ The run ends only when both are down.
 | Dodge roll | Space / Left Shift | L / Right Shift (or Numpad 0) |
 | Yeti throws you | E | I (or Numpad 3) |
 | Yeti order | Q | U |
-| Yeti heal | T | H |
+| Archers' volley | T | M |
 | Lock on | R | O |
 
 Controllers use the 1-player button layout. Esc or START pauses for both.
@@ -126,15 +126,19 @@ colour, tier 5 ends with the two bosses, and the better caves pay more loot (40,
 with the convoy where you left it, the cave sinks, a new one rises and the loot is counted. Lose or retreat (Esc, exit) and the cave
 stands. This reuses the existing arena fight.
 
-**The archers.** The soldiers the convoy brought stand on rock ledges in the cliff walls above the fight and shoot down at the
-enemies closest to Lofi. Each archer looses one visible arrow every 10 seconds (`?cooldown=5` changes it), aimed ahead of a
-moving enemy; an arrow that misses sticks in the snow for a moment. The convoy's soldiers are carried into the cave
-automatically; `?archers=10` brings ten to any cave you open directly. The ledges hold 33 archers. With more soldiers than
-that, each archer stands for a squad and its arrows hit harder (100 soldiers: about three times as hard). Checks: `node tools/archercheck.mjs`.
+**The archers.** The soldiers the convoy brought stand on rock ledges in the cliff walls above the fight, and they hold
+their fire until Lofi calls them. Lofi's own hits fill the volley meter (a heavy, a toss or a reflected shard fills more than a
+light swing); when it is full a gold ring shows where the arrows will land: on the locked enemy, else on the thickest crowd
+ahead. Press `F` (or `LT`) and every archer looses two arrows into it, piling onto everyone inside. So the army is what good fighting earns, and it cannot
+win a cave for a player who stands still. The convoy's soldiers are carried into the cave automatically; `?archers=10` brings
+ten to any cave you open directly. The ledges hold 33 archers. With more soldiers than that, each archer stands for a squad and
+its arrows hit harder (100 soldiers: about three times as hard). RIMEJAW's hide blunts arrows a little. Checks:
+`node tools/archercheck.mjs`, and `node tools/balance.mjs` measures how hard each cave is.
 
 **Jarvis picks the targets.** Each archer asks Jarvis (`src/sim/Jarvis.ts`, a pure scoring function) who to shoot. It scores every
 enemy: can this arrow finish it (KILL), how hurt is it (WEAK), how hard does it hit, brutes before imps (THREAT), and is it
-close to Lofi (CLOSE). It never shoots an enemy that arrows already in the air will kill, so a volley spreads over the field. In
+close to Lofi (CLOSE). In a called volley it shares the arrows over everyone in the ring, up to a share each, so a bigger army
+puts more into every one of them. In
 a test fight of ten enemies and twenty archers it clears the field in 11.5 s with 48 arrows, where "shoot whatever is closest
 to Lofi" takes 15.5 s and 74 arrows. Press `F3` (or open with `?jarvis`) to see each archer's line to its target, coloured by
 the reason, and a list of enemies with the damage already on its way. `?targeting=nearest` swaps in the plain chooser to compare.
@@ -144,8 +148,8 @@ The language-model agent will take this same seat later, with these scores as it
 
 **The base.** Press `B` on the map (or the BASE button) for Lofi's lodge, four rooms (the fourth is below). The **vault** shows the loot and the last five
 fights. The **barracks** recruits ten soldiers for 60 loot (a new truck joins the convoy at once; up to 200 soldiers). The **mansion**
-trains the archers: five levels for 100, 200, 400 and 800 loot, each hitting 30% harder and shooting 6% sooner (level 5: 31 damage
-every 7.6 s). Fights cost soldiers: a win loses 0, 3, 5, 8 or 12% of the convoy by tier, a lost fight 25%, a retreat none, and the
+trains the archers: five levels for 100, 200, 400 and 800 loot, each hitting 30% harder and filling the volley
+meter faster (level 5: 23 damage an arrow, a meter that fills 32% faster). Fights cost soldiers: a win loses 0, 3, 5, 8 or 12% of the convoy by tier, a lost fight 25%, a retreat none, and the
 convoy never drops below 10. Soldiers come back only by recruiting. All of it is saved in the browser, so a reload keeps the base;
 `?noprofile` starts fresh and saves nothing. Checks: `node tools/basecheck.mjs`.
 
@@ -156,7 +160,7 @@ convoy never drops below 10. Soldiers come back only by recruiting. All of it is
 paid for the player. Everything runs on testnet today. Contracts: `move/whiteout/` (tests: `sui move test`).
 
 - **Yeti Commanders** (the lodge's Commander room). An object the player owns, numbered out of at most 5,555, with one of four
-  powers picked by the chain's randomness: Marksman (arrows hit 25% harder), Quickdraw (archers wait 20% less), Quartermaster
+  powers picked by the chain's randomness: Marksman (arrows hit 25% harder), Quickdraw (the volley fills 25% faster), Quartermaster
   (25% more loot) or Medic (half the losses). One free per account on testnet; a card payment can mint one too.
 - **Mystic Yetis.** A holder of the existing mainnet collection can have their own Yeti lead instead: the wallet signs a
   message (nothing moves), and the Yeti's number decides its power.

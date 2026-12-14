@@ -1,6 +1,7 @@
 // Archer checks (M7): the convoy's soldiers shoot from the ledges of a cave fight. The pure simulation (sim/Bowmen) is
-// exercised on a fake world, so the numbers are exact; then the real game is checked: the arrows come at the cooldown,
-// they land on enemies, they are drawn, and soldiers carried over from the map become archers.
+// exercised on a fake world, so the numbers are exact; then the real game is checked: the archers hold fire until Lofi's
+// hits have filled the meter and the volley is called, the arrows land, they are drawn, and soldiers carried over from the
+// map become archers.
 // Needs the dev server (npm run dev) on :5200.
 //
 //   node tools/archercheck.mjs [--port 9391] [--url http://localhost:5200]
@@ -104,49 +105,55 @@ check(Math.abs(pure.bigDmg - 14 * (100 / pure.places)) < 1e-9 && pure.smallDmg =
 check(pure.firstEleven === 11 && pure.ledges >= 3, "the first archers spread over different ledges", `${pure.firstEleven} ledges for 11 archers`);
 check(pure.farHits > 0 && pure.nearHits === 0, "the targeter is a plug: a different chooser changes who is shot", `far ${pure.farHits}, near ${pure.nearHits}`);
 
-// ---------------------------------------------------------------- 2. in the real game
-// A target that cannot die, so the count is not cut short; Lofi cannot be hurt.
-await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; return true; })()`);
-await b.waitFor("game.arena.ticks > 200", 30000);
-await b.evalJs(`(() => { const e = game.arena.spawnNow("brute", 14, 12); e.hp = e.maxHp = 1e9; window.__dummy = e; return true; })()`);
+// ---------------------------------------------------------------- 2. in the real game: the called volley
+// A target that cannot die, so nothing is cut short; Lofi cannot be hurt.
+const dummy = `(() => { game.debug.god = true; game.debug.fakeLock = true; const e = game.arena.spawnNow("brute", 14, 12); e.hp = e.maxHp = 1e9; window.__dummy = e; return true; })()`;
+await b.evalJs(dummy);
 await b.waitFor("window.__dummy.targetable", 30000);
-const t0 = await b.evalJs(`({ clock: game.arena.bowmen.clock, per: game.arena.bowmen.men.map((m) => m.shots), shots: game.arena.bowmen.shots })`);
-// Record every release (archer, time on the sim's own clock) so the gaps between one archer's shots can be read.
-await b.evalJs(`(() => { const bm = game.arena.bowmen; window.__rel = []; const orig = bm.loose.bind(bm); bm.loose = (m, t) => { window.__rel.push([m.id, bm.clock]); orig(m, t); }; game.debug.speed = 10; return true; })()`);
-await b.waitFor(`game.arena.bowmen.clock >= ${t0.clock + 60}`, 150000);
-await b.evalJs(`game.debug.freeze = true`);
-const t1 = await b.evalJs(`({ clock: game.arena.bowmen.clock, per: game.arena.bowmen.men.map((m) => m.shots), shots: game.arena.bowmen.shots, hits: game.arena.bowmen.hits, n: game.arena.bowmen.count })`);
-const win = t1.clock - t0.clock;
-const fired = t1.shots - t0.shots;
-check(t1.n === 10, "?archers=10 puts ten archers in the fight");
-const rel = await b.evalJs(`window.__rel`);
-const gaps = [];
-for (let id = 0; id < 10; id++) {
-  const ts = rel.filter((r) => r[0] === id).map((r) => r[1]);
-  for (let i = 1; i < ts.length; i++) gaps.push(ts[i] - ts[i - 1]);
-}
-check(fired >= 10 * Math.floor(win / 10) && fired <= 10 * Math.ceil(win / 10), "in the real game, the arrows over a minute match the cooldown", `${fired} arrows in ${win.toFixed(1)} s, 10 archers, 10 s`);
-check(gaps.length >= 40 && gaps.every((g) => Math.abs(g - 10) < 0.05), "and an archer's shots are 10 s apart, to within a frame", `${gaps.length} gaps, ${Math.min(...gaps).toFixed(3)} to ${Math.max(...gaps).toFixed(3)} s`);
-check(t1.per.map((n, i) => n - t0.per[i]).every((n) => n >= 5 && n <= 7), "every archer shot about once per cooldown", t1.per.map((n, i) => n - t0.per[i]).join(","));
-check(t1.hits > 0, "and arrows landed on enemies", `${t1.hits} hits`);
-await b.evalJs(`game.debug.freeze = false; game.debug.speed = 1`);
+await b.evalJs(`game.debug.speed = 6`);
+await b.waitFor("game.arena.ticks > 1500", 90000);
+await b.evalJs(`game.debug.speed = 1`);
+const held = await b.evalJs(`({ n: game.arena.bowmen.count, shots: game.arena.bowmen.shots, charge: game.arena.charge })`);
+check(held.n === 10, "?archers=10 puts ten archers in the fight");
+check(held.shots === 0 && held.charge === 0, "left alone, the archers hold their fire and the meter stays empty", `${held.shots} arrows, meter ${held.charge}`);
+await b.evalJs(`game.input.inject("volley")`);
+await wait(500);
+check((await b.evalJs(`game.arena.bowmen.shots`)) === 0, "calling with an empty meter does nothing");
+
+const fill = await b.evalJs(`(() => { const a = game.arena, e = window.__dummy; const at = () => a.charge; const before = at(); a.hitEnemy(e, 1, { x: 1, z: 0 }, 0, "lofi"); const light = at() - before; a.hitEnemy(e, 1, { x: 1, z: 0 }, 0, "heavy"); const heavy = at() - before - light; const c = at(); a.hitEnemy(e, 1, { x: 1, z: 0 }, 0, "cub"); a.hitEnemy(e, 1, { x: 1, z: 0 }, 0, "arrow"); return { light, heavy, others: at() - c }; })()`);
+check(fill.light > 0 && fill.heavy > fill.light, "Lofi's hits fill the meter, a heavy more than a light", `${fill.light.toFixed(3)} and ${fill.heavy.toFixed(3)}`);
+check(fill.others === 0, "the Cub's hits and the arrows themselves do not", String(fill.others));
+const quick = await b.evalJs(`(() => { const a = game.arena; a.setArchers(10, 8); a.charge = 0; a.hitEnemy(window.__dummy, 1, { x: 1, z: 0 }, 0, "lofi"); const q = a.charge; a.setArchers(10, 10); a.charge = 0; return q; })()`);
+check(Math.abs(quick - fill.light * 1.25) < 1e-9, "better trained archers fill it faster", `${quick.toFixed(4)} against ${fill.light.toFixed(4)}`);
+
+const combo0 = await b.evalJs(`game.arena.bestCombo`);
+await b.evalJs(`(() => { game.player.lock = window.__dummy; game.arena.charge = 1; game.input.inject("volley"); return true; })()`);
+await b.waitFor("game.arena.bowmen.shots > 0 && !game.arena.bowmen.area", 30000);
+await wait(1500);
+const v = await b.evalJs(`({ shots: game.arena.bowmen.shots, per: game.arena.bowmen.men.map((m) => m.shots), hits: game.arena.bowmen.hits, charge: game.arena.charge, combo: game.arena.bestCombo })`);
+check(v.shots === 20 && v.per.every((n) => n === 2), "one call, and every archer looses two arrows", `${v.shots} arrows: ${v.per.join(",")}`);
+check(v.hits >= 10, "which land on what was aimed at", `${v.hits} of ${v.shots}`);
+check(v.charge === 0 && v.combo === combo0, "the meter is spent, and arrows build no combo", `meter ${v.charge}, combo ${v.combo}`);
 
 // Drawn: the ledges, the soldiers and the arrows are in the scene and in the frame.
-await b.goto(`${URL}/?cave=1&noauto&archers=33&cooldown=3`);
+await b.goto(`${URL}/?cave=1&noauto&archers=33`);
 await b.waitFor("window.game?.ready && game.arena.ticks > 200", 120000);
-await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; const e = game.arena.spawnNow("brute", 14, 12); e.hp = e.maxHp = 1e9; return true; })()`);
-await b.waitFor("game.arena.bowmen.arrows.length > 3", 60000);
+await b.evalJs(dummy);
+await b.waitFor("window.__dummy.targetable", 30000);
+await b.evalJs(`(() => { game.arena.charge = 1; game.input.inject("volley"); game.debug.freezeWhen = () => game.arena.bowmen.arrows.length > 10; return true; })()`);
+await b.waitFor("game.debug.freeze", 60000);
 await wait(300);
 const drawn = await b.evalJs(`(() => { const r = game.bowRender; return { visible: r.group.visible, ledges: r.ledges.count, men: r.men.count, bows: r.bows.count, arrows: r.arrows.count, flying: game.arena.bowmen.arrows.length, calls: game.info().calls }; })()`);
 check(drawn.visible && drawn.men === 33 && drawn.bows === 33 && drawn.ledges === 11, "33 archers are drawn on 11 ledges, each with a bow", `${drawn.men} archers, ${drawn.ledges} ledges`);
 check(drawn.arrows >= drawn.flying && drawn.arrows > 0, "and every arrow in the air or stuck in the snow is drawn", `${drawn.arrows} drawn, ${drawn.flying} live`);
+// The same frozen frame without the squad, so nothing else in the scene counts.
+const without = await b.evalJs(`(async () => { const g = game.bowRender.group; const n = game.bowRender.update; game.bowRender.update = () => { g.visible = false; }; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const calls = game.info().calls; game.bowRender.update = n; return calls; })()`);
+check(drawn.calls - without <= 10, "the whole squad costs at most 10 more draw calls", `${without} -> ${drawn.calls}`);
 
-// Frame cost: the squad adds a handful of draw calls, not one per soldier.
+// With no soldiers there is nothing of the squad in the scene.
 await b.goto(`${URL}/?cave=1&noauto`);
 await b.waitFor("window.game?.ready && game.arena.ticks > 200", 120000);
 await wait(500);
-const base = await b.evalJs(`game.info().calls`);
-check(drawn.calls - base <= 10, "the whole squad costs at most 10 more draw calls", `${base} -> ${drawn.calls}`);
 const hidden = await b.evalJs(`game.bowRender.group.visible`);
 check(hidden === false && (await b.evalJs(`game.arena.bowmen.count`)) === 0, "with no soldiers there are no ledges and no archers");
 
@@ -158,14 +165,22 @@ const carried = await b.evalJs(`({ n: game.arena.bowmen.count, soldiers: game.ar
 check(carried.n === 30 && carried.soldiers === 30, "soldiers the convoy brought are the archers", `${carried.n} of ${carried.soldiers}`);
 await b.evalJs(`sessionStorage.clear()`);
 
-// ---------------------------------------------------------------- 3. the archers win a fight on their own
-await b.goto(`${URL}/?cave=1&noauto&archers=20&cooldown=3`);
+// ---------------------------------------------------------------- 3. the archers need Lofi
+const still = `(() => { game.debug.god = true; game.debug.fakeLock = true; game.debug.speed = 6; const c = game.cub; c.x = c.px = 40; c.z = c.pz = 26; game.cub.down = true; return true; })()`;
+await b.goto(`${URL}/?cave=1&noauto&archers=20`);
 await b.waitFor("window.game?.ready && game.arena.ticks > 100", 120000);
-await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; game.debug.speed = 6; const c = game.cub; c.x = c.px = 40; c.z = c.pz = 26; game.cub.down = true; return true; })()`);
-await b.waitFor(`game.arena.state === "won" || game.arena.elapsed > 150`, 150000);
-const alone = await b.evalJs(`({ state: game.arena.state, kills: game.arena.kills, hits: game.arena.bowmen.hits, seconds: Math.round(game.arena.elapsed), combo: game.arena.bestCombo })`);
-check(alone.state === "won" && alone.kills === 4 && alone.hits >= 4, "Lofi standing still, the archers alone clear a tier 1 cave", `won in ${alone.seconds} s, ${alone.hits} hits, ${alone.kills} kills`);
-check(alone.combo === 0, "arrows do not build Lofi's combo", `best combo ${alone.combo}`);
+await b.evalJs(still);
+await b.waitFor(`game.arena.state === "won" || game.arena.elapsed > 40`, 150000);
+const idle = await b.evalJs(`({ state: game.arena.state, kills: game.arena.kills, shots: game.arena.bowmen.shots })`);
+check(idle.shots === 0, "Lofi standing still, the archers never shoot (what dies, the Cub killed)", `${idle.kills} kills, ${idle.shots} arrows`);
+// Call a volley whenever the meter is full (filled for the test, as if Lofi had been hitting).
+await b.goto(`${URL}/?cave=1&noauto&archers=20`);
+await b.waitFor("window.game?.ready && game.arena.ticks > 100", 120000);
+await b.evalJs(still);
+await b.evalJs(`(() => { window.__call = setInterval(() => { game.cub.down = true; const e = game.arena.enemies.find((x) => x.targetable); if (!game.arena.bowmen.area && e) { game.player.lock = e; game.arena.charge = 1; game.input.inject("volley"); } }, 100); return true; })()`);
+await b.waitFor(`game.arena.state === "won" || game.arena.elapsed > 190`, 150000);
+const called = await b.evalJs(`(() => { clearInterval(window.__call); return { state: game.arena.state, kills: game.arena.kills, hits: game.arena.bowmen.hits, seconds: Math.round(game.arena.elapsed) }; })()`);
+check(called.state === "won" && called.kills === 4 && called.hits >= 4, "with volleys called, the archers can finish a tier 1 cave", `won at ${called.seconds} s, ${called.hits} hits, ${called.kills} kills`);
 
 // ---------------------------------------------------------------- 4. Jarvis picks the targets (M8)
 await b.goto(`${URL}/?cave=1&noauto&archers=10`);
@@ -238,10 +253,12 @@ check(J.fj.shots <= J.fn.shots && J.fj.wasted <= J.fn.wasted, "with fewer arrows
 check(J.isJarvis, "the archers in the game are Jarvis's by default");
 
 // The overlay: F3 draws a line from each archer to its target and lists the enemies.
-await b.goto(`${URL}/?cave=1&noauto&archers=20&cooldown=3&jarvis`);
+await b.goto(`${URL}/?cave=1&noauto&archers=20&jarvis`);
 await b.waitFor("window.game?.ready && game.arena.ticks > 200", 120000);
-await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; const e = game.arena.spawnNow("brute", 14, 12); e.hp = e.maxHp = 1e9; return true; })()`);
-await b.waitFor("game.arena.bowmen.shots > 6", 60000);
+await b.evalJs(dummy);
+await b.waitFor("window.__dummy.targetable", 30000);
+await b.evalJs(`(() => { game.player.lock = window.__dummy; game.arena.charge = 1; game.input.inject("volley"); game.debug.freezeWhen = () => game.arena.bowmen.shots > 6; return true; })()`);
+await b.waitFor("game.debug.freeze", 60000);
 await wait(400);
 const ov = await b.evalJs(`({ on: game.jarvisView.on, lines: game.jarvisView.lines.geometry.drawRange.count / 2, text: document.body.innerText.match(/JARVIS[^\\n]*/)?.[0] ?? "", why: game.arena.bowmen.men.map((m) => m.lastReason).filter(Boolean) })`);
 check(ov.on && ov.lines > 0 && /JARVIS · 20 archers/.test(ov.text), "the overlay shows who each archer is aiming at, and a list of enemies", `${ov.lines} lines, "${ov.text}"`);

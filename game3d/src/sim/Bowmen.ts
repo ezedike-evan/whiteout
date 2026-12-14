@@ -1,13 +1,21 @@
 // The soldiers of the convoy, as archers on the ledges above a cave fight. Pure simulation: no
 // three.js, no clock, no Math.random, so the same fight plays out the same way every time.
 //
-// Each archer waits out a cooldown (default 10 s), then draws, then looses one arrow at the target
-// the targeter picks. The arrow flies on an arc, aimed ahead of a moving target, and hurts the first
+// In a fight the archers hold their fire (`held`) until Lofi calls a volley: then every archer looses at a ring on the
+// ground, the targeter picking who inside it gets shot and the rest of the arrows raining around them. With `held` off
+// (the tests of the plain rules) each archer waits out a cooldown, draws and looses on its own. The arrow flies on an arc, aimed ahead of a moving target, and hurts the first
 // enemy it reaches near the ground; if it misses it sticks in the snow for a moment. The targeter is
 // a plain function so Jarvis (M8) can take the seat: the default here is "closest to Lofi".
 
 import type { Vec } from "../core/math";
 import { ARCHER_SLOTS, LEDGE, type ArcherSlot } from "../world/layout";
+
+/**
+ * A called volley: the ring it falls on, how many arrows each archer looses, what each is worth of a single arrow, and
+ * the share (one in `split` of all the arrows) that any one enemy in the ring can draw. So a bigger army puts more
+ * arrows into each enemy, and the rest rain around them.
+ */
+export const VOLLEY = { radius: 5.5, waves: 2, draw: 0.3, gap: 0.25, speed: 36, damageMul: 0.75, split: 8 } as const;
 
 export const BOWMEN = {
   /** Seconds between one archer's shots. */
@@ -74,6 +82,8 @@ export interface Bowman<T extends BowTarget = BowTarget> {
   /** Ground direction it faces: toward the target while drawing, else out over the arena. */
   heading: number;
   shots: number;
+  /** Arrows still to loose in the volley that was called. */
+  left: number;
 }
 
 export interface Arrow {
@@ -129,12 +139,12 @@ export function closestToFocus<T extends BowTarget>(b: Bowman<T>, targets: reado
  * Launch velocity for an arrow from (sx, sy, sz) that meets a target walking at (vx, vz) from (tx, tz),
  * chest high. Flight time comes from the arrow's speed; the target is led by that time (a few passes settle it).
  */
-export function aim(sx: number, sy: number, sz: number, t: BowTarget): { vx: number; vy: number; vz: number; time: number } {
-  let time = Math.hypot(t.x - sx, t.z - sz) / BOWMEN.speed;
+export function aim(sx: number, sy: number, sz: number, t: BowTarget, speed: number = BOWMEN.speed): { vx: number; vy: number; vz: number; time: number } {
+  let time = Math.hypot(t.x - sx, t.z - sz) / speed;
   for (let i = 0; i < 4; i++) {
     const px = t.x + t.vx * time;
     const pz = t.z + t.vz * time;
-    time = Math.max(0.12, Math.hypot(px - sx, BOWMEN.chest - sy, pz - sz) / BOWMEN.speed);
+    time = Math.max(0.12, Math.hypot(px - sx, BOWMEN.chest - sy, pz - sz) / speed);
   }
   const px = t.x + t.vx * time;
   const pz = t.z + t.vz * time;
@@ -170,6 +180,12 @@ export class Bowmen<T extends BowTarget = BowTarget> {
   /** Seconds the group has been running (the sim's own clock). */
   clock = 0;
   choose: Targeter<T> = closestToFocus;
+  /** Hold fire until a volley is called. */
+  held = false;
+  /** Where the volley being loosed falls, or null between volleys. */
+  area: Vec | null = null;
+  /** Arrows of the volley in progress already sent at each enemy. */
+  private sent = new Map<T, number>();
   private nextArrow = 1;
 
   constructor(readonly world: BowWorld<T>) {}
@@ -189,6 +205,7 @@ export class Bowmen<T extends BowTarget = BowTarget> {
     this.shots = this.hits = 0;
     this.clock = 0;
     this.nextArrow = 1;
+    this.area = null;
     this.cooldown = cooldown;
     this.soldiers = Math.max(0, Math.floor(soldiers));
     const n = Math.min(this.soldiers, ARCHER_SLOTS.length);
@@ -197,7 +214,7 @@ export class Bowmen<T extends BowTarget = BowTarget> {
     for (let i = 0; i < n; i++) {
       const slot = ARCHER_SLOTS[i];
       // Spread the first shots over one cooldown, so the volleys never come all at once.
-      this.men.push({ id: i, slot, state: "ready", cd: (i / n) * cooldown, t: 0, target: null, reason: "", score: 0, last: null, lastReason: "", heading: slot.heading, shots: 0 });
+      this.men.push({ id: i, slot, state: "ready", cd: (i / n) * cooldown, t: 0, target: null, reason: "", score: 0, last: null, lastReason: "", heading: slot.heading, shots: 0, left: 0 });
     }
   }
 
@@ -205,11 +222,75 @@ export class Bowmen<T extends BowTarget = BowTarget> {
     return this.men.length;
   }
 
+  /** Every archer draws and looses on the ring around `at`. */
+  volley(at: Vec) {
+    this.area = { x: at.x, z: at.z };
+    this.sent.clear();
+    this.men.forEach((b, i) => {
+      b.state = "draw";
+      // Not quite together, so it reads as a volley and not as one thick arrow.
+      b.t = -(i % 8) * 0.035;
+      b.target = null;
+      b.reason = "volley";
+      b.left = VOLLEY.waves;
+    });
+  }
+
+  private stepVolley(dt: number, targets: readonly T[]) {
+    const at = this.area;
+    if (!at) return;
+    const inside = targets.filter((t) => t.targetable && t.hp > 0 && Math.hypot(t.x - at.x, t.z - at.z) <= VOLLEY.radius + t.r);
+    const share = Math.max(2, Math.ceil((this.men.length * VOLLEY.waves) / VOLLEY.split));
+    let busy = false;
+    for (const b of this.men) {
+      b.t += dt;
+      if (b.state === "recover") {
+        if (b.t < VOLLEY.gap) {
+          busy = true;
+          continue;
+        }
+        b.state = b.left > 0 ? "draw" : "ready";
+        b.t = 0;
+        b.target = null;
+        if (b.state === "ready") b.heading = b.slot.heading;
+      }
+      if (b.state !== "draw") continue;
+      busy = true;
+      b.heading = Math.atan2(at.z - b.slot.z, at.x - b.slot.x);
+      // While drawing they sight on the middle of the ring (the bow tilts to it, with an arrow on the string).
+      b.target = { x: at.x, z: at.z, vx: 0, vz: 0, r: 0, hp: 1, targetable: true } as T;
+      if (b.t < (b.left === VOLLEY.waves ? VOLLEY.draw : VOLLEY.gap)) continue;
+      const open = inside.filter((t) => (this.sent.get(t) ?? 0) < share);
+      const c = open.length ? this.choose(b, open, at, this) : null;
+      if (c) {
+        b.score = c.score;
+        b.reason = c.reason;
+        this.loose(b, c.target, VOLLEY.damageMul);
+        b.target = c.target;
+        this.sent.set(c.target, (this.sent.get(c.target) ?? 0) + 1);
+      } else {
+        // Nobody left to aim at: rain on the ring (an even spread that needs no dice).
+        const n = b.id * VOLLEY.waves + b.left;
+        const r = VOLLEY.radius * Math.sqrt(((n * 7) % 31) / 31);
+        const a = n * 2.39996;
+        this.loose(b, { x: at.x + Math.cos(a) * r, z: at.z + Math.sin(a) * r, vx: 0, vz: 0, r: 0, hp: 1, targetable: true } as T, VOLLEY.damageMul);
+        b.last = null;
+      }
+      b.left--;
+    }
+    if (!busy) this.area = null;
+  }
+
   /** One step of `dt` seconds. */
   step(dt: number) {
     this.clock += dt;
     const targets = this.world.targets();
     const focus = this.world.focus();
+    if (this.held) {
+      this.stepVolley(dt, targets);
+      this.stepArrows(dt, targets);
+      return;
+    }
     for (const b of this.men) {
       b.t += dt;
       b.cd = Math.max(0, b.cd - dt);
@@ -256,20 +337,23 @@ export class Bowmen<T extends BowTarget = BowTarget> {
 
   /** Damage already on its way to `t`: arrows in the air at it, and archers drawing a bow at it. */
   pending(t: BowTarget): number {
+    // A called volley has its own limit (the share per enemy), so its arrows do not call each other off.
+    if (this.area) return 0;
     let d = 0;
     for (const a of this.arrows) if (a.state === "fly" && a.target === t) d += a.dmg;
-    for (const m of this.men) if (m.state === "draw" && m.target === t) d += this.damage;
+    for (const m of this.men) if (m.state === "draw" && m.target === t) d += this.damage * (this.held ? VOLLEY.damageMul : 1);
     return d;
   }
 
-  private loose(b: Bowman<T>, t: T) {
+  private loose(b: Bowman<T>, t: T, damageMul = 1) {
     const sx = b.slot.x;
     const sy = b.slot.y + LEDGE.eye;
     const sz = b.slot.z;
-    const a = aim(sx, sy, sz, t);
+    // Volley arrows fly harder, so the ring is hit soon after the call.
+    const a = aim(sx, sy, sz, t, this.held ? VOLLEY.speed : BOWMEN.speed);
     b.heading = Math.atan2(t.z + t.vz * a.time - sz, t.x + t.vx * a.time - sx);
     if (this.arrows.length >= BOWMEN.maxArrows) this.arrows.shift();
-    this.arrows.push({ id: this.nextArrow++, from: b.id, x: sx, y: sy, z: sz, px: sx, py: sy, pz: sz, vx: a.vx, vy: a.vy, vz: a.vz, dmg: this.damage, target: t, state: "fly", t: 0 });
+    this.arrows.push({ id: this.nextArrow++, from: b.id, x: sx, y: sy, z: sz, px: sx, py: sy, pz: sz, vx: a.vx, vy: a.vy, vz: a.vz, dmg: this.damage * damageMul, target: t, state: "fly", t: 0 });
     b.last = t;
     b.lastReason = b.reason;
     b.state = "recover";

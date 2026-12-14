@@ -6,7 +6,7 @@
 // dark ink text (about 12:1); a button that cannot be afforded says how much is missing instead of just going grey.
 
 import { archerStats, ECON, recruit, trucksFor, upgrade, upgradeCost, type Profile } from "../sim/Economy";
-import { BOWMEN } from "../sim/Bowmen";
+import { BOWMEN, VOLLEY } from "../sim/Bowmen";
 import { ARCHER_SLOTS } from "../world/layout";
 import { CommanderRoom } from "./CommanderRoom";
 import { RecordRoom } from "./RecordRoom";
@@ -155,16 +155,17 @@ export class BaseView {
     const p = this.profile();
     const power = p.commander?.power;
     const s = archerStats(p.level, power);
-    const dmg = (l: number) => Math.round(BOWMEN.damage * archerStats(l, power).damageMul);
-    const cd = (l: number) => (BOWMEN.cooldown * archerStats(l, power).cooldownMul).toFixed(1);
+    const dmg = (l: number) => Math.round(BOWMEN.damage * VOLLEY.damageMul * archerStats(l, power).damageMul);
+    const fill = (l: number) => Math.round((1 / archerStats(l, power).cooldownMul - 1) * 100);
+    const filling = (l: number) => (fill(l) ? `the volley fills <b>${fill(l)}% faster</b>` : "the volley fills at the normal rate");
     let body = "";
     if (this.tab === "mansion") {
       const cost = upgradeCost(p.level);
-      const next = cost === null ? "" : `<div class="sub">Level ${p.level + 1}: arrows hit for <b>${dmg(p.level + 1)}</b>, one every <b>${cd(p.level + 1)} s</b>.</div>`;
+      const next = cost === null ? "" : `<div class="sub">Level ${p.level + 1}: arrows hit for <b>${dmg(p.level + 1)}</b>, and ${filling(p.level + 1)}.</div>`;
       const act = cost === null ? this.button("FULLY TRAINED", "none", false) : p.loot >= cost ? this.button(`TRAIN FOR ${cost} LOOT`, "train", true) : this.button(`NEED ${cost - p.loot} MORE LOOT`, "train", false);
       body = `
         <div class="big">ARCHERS LEVEL ${s.level} OF ${ECON.maxLevel}</div>
-        <div class="sub">Every soldier on the ledges hits for <b>${dmg(p.level)}</b> and shoots once every <b>${cd(p.level)} s</b>.</div>
+        <div class="sub">In a cave, your hits fill the volley meter; call it and every soldier's arrows hit for <b>${dmg(p.level)}</b>. Right now ${filling(p.level)}.</div>
         ${next}
         ${act}
         <div class="stats">

@@ -4,7 +4,7 @@
 // Four instanced props, so the whole squad costs 8 draw calls however many soldiers there are.
 
 import * as THREE from "three";
-import { aim, BOWMEN, type Bowman, type Bowmen, type BowTarget } from "../sim/Bowmen";
+import { aim, BOWMEN, VOLLEY, type Bowman, type Bowmen, type BowTarget } from "../sim/Bowmen";
 import { LEDGE, LEDGES } from "../world/layout";
 import { ROCK, SNOW } from "../world/level-rock";
 import { G, InstancedProp, OUTLINE, type StaticPart } from "./toon";
@@ -144,7 +144,7 @@ export class BowmenRender {
       let back = 0;
       if (m.state === "draw" && m.target) {
         pitch = this.pitchOf(m, m.target);
-        back = Math.min(1, m.t / BOWMEN.draw);
+        back = Math.max(0, Math.min(1, m.t / (b.held ? VOLLEY.draw : BOWMEN.draw)));
       }
       pose(_m, s.x, s.y + SHOULDER + idle, s.z, m.heading, pitch);
       this.bows.setAt(i, _m);
@@ -176,6 +176,8 @@ export class BowmenRender {
       const fade = a.state === "stuck" ? Math.min(1, (BOWMEN.linger - a.t) / 0.4) : 1;
       if (fade <= 0.01) continue;
       pose(_m, x, y, z, heading, pitch, fade);
+      // In the air they are drawn oversized, so a volley reads across the whole cave.
+      if (a.state === "fly") _m.scale(_s.set(1.8, 1.8, 1.8));
       this.arrows.setAt(na++, _m);
     }
     this.arrows.count = na;

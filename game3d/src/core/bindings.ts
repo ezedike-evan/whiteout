@@ -10,7 +10,7 @@
 // the sticks and the d-pad always move.
 
 export type MoveAct = "up" | "down" | "left" | "right";
-export type ButtonAct = "light" | "heavy" | "dodge" | "toss" | "order" | "lock" | "camera";
+export type ButtonAct = "light" | "heavy" | "dodge" | "toss" | "order" | "volley" | "lock" | "camera";
 export type KeyAct = MoveAct | ButtonAct;
 export type KeyScheme = "solo" | "left" | "right";
 
@@ -20,8 +20,8 @@ export interface Bindings {
 }
 
 /** Display order and names, for the controls page and the hints. */
-export const KEY_ACTS: readonly KeyAct[] = ["up", "down", "left", "right", "light", "heavy", "dodge", "toss", "order", "lock", "camera"];
-export const PAD_ACTS: readonly ButtonAct[] = ["light", "heavy", "dodge", "toss", "order", "lock", "camera"];
+export const KEY_ACTS: readonly KeyAct[] = ["up", "down", "left", "right", "light", "heavy", "dodge", "toss", "order", "volley", "lock", "camera"];
+export const PAD_ACTS: readonly ButtonAct[] = ["light", "heavy", "dodge", "toss", "order", "volley", "lock", "camera"];
 export const ACT_NAME: Record<KeyAct, string> = {
   up: "MOVE UP",
   down: "MOVE DOWN",
@@ -32,6 +32,7 @@ export const ACT_NAME: Record<KeyAct, string> = {
   dodge: "DODGE",
   toss: "YETI TOSS",
   order: "YETI ORDER",
+  volley: "ARCHER VOLLEY",
   lock: "LOCK ON",
   camera: "CAMERA VIEW",
 };
@@ -47,12 +48,12 @@ export const RESERVED_PAD: readonly number[] = [9, 12, 13, 14, 15];
 
 export const DEFAULT_BINDINGS: Bindings = {
   keys: {
-    solo: { up: "KeyW", down: "KeyS", left: "KeyA", right: "KeyD", light: "KeyJ", heavy: "KeyK", dodge: "Space", toss: "KeyE", order: "KeyQ", lock: "Tab", camera: "KeyC" },
-    left: { up: "KeyW", down: "KeyS", left: "KeyA", right: "KeyD", light: "KeyF", heavy: "KeyG", dodge: "Space", toss: "KeyE", order: "KeyQ", lock: "KeyR", camera: "" },
-    right: { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", light: "KeyJ", heavy: "KeyK", dodge: "KeyL", toss: "KeyI", order: "KeyU", lock: "KeyO", camera: "" },
+    solo: { up: "KeyW", down: "KeyS", left: "KeyA", right: "KeyD", light: "KeyJ", heavy: "KeyK", dodge: "Space", toss: "KeyE", order: "KeyQ", volley: "KeyF", lock: "Tab", camera: "KeyC" },
+    left: { up: "KeyW", down: "KeyS", left: "KeyA", right: "KeyD", light: "KeyF", heavy: "KeyG", dodge: "Space", toss: "KeyE", order: "KeyQ", volley: "KeyT", lock: "KeyR", camera: "" },
+    right: { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight", light: "KeyJ", heavy: "KeyK", dodge: "KeyL", toss: "KeyI", order: "KeyU", volley: "KeyM", lock: "KeyO", camera: "" },
   },
-  // A dodge, X attack, Y heavy, RB toss, LB order, R3 lock, L3 camera.
-  pad: { light: 2, heavy: 3, dodge: 0, toss: 5, order: 4, lock: 11, camera: 10 },
+  // A dodge, X attack, Y heavy, RB toss, LB order, LT volley, R3 lock, L3 camera.
+  pad: { light: 2, heavy: 3, dodge: 0, toss: 5, order: 4, volley: 6, lock: 11, camera: 10 },
 };
 
 const KEY = "whiteout3d.bindings";

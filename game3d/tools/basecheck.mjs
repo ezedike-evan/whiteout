@@ -141,7 +141,7 @@ const tier = await b.evalJs("map.outposts.get(window.__cave).tier");
 await b.evalJs("map.enterCave()");
 await b.waitFor(`window.game?.ready && game.cave`, 120000);
 const inside = await b.evalJs(`({ n: game.arena.bowmen.count, soldiers: game.arena.bowmen.soldiers, dmg: game.arena.bowmen.damage, cd: game.arena.bowmen.cooldown })`);
-check(inside.soldiers === 30 && Math.abs(inside.dmg - 14 * 1.6) < 0.01 && Math.abs(inside.cd - 8.8) < 0.01, "in the cave the archers are the trained ones: level 3 hits for 22 and shoots every 8.8 s", `${inside.n} archers, ${inside.dmg.toFixed(1)} per arrow, ${inside.cd.toFixed(1)} s`);
+check(inside.soldiers === 30 && Math.abs(inside.dmg - 14 * 1.6) < 0.01 && Math.abs(inside.cd - 8.8) < 0.01, "in the cave the archers are the trained ones: level 3 hits for 22 and fills the meter faster", `${inside.n} archers, ${inside.dmg.toFixed(1)} per arrow, ${inside.cd.toFixed(1)} s`);
 await b.waitFor("game.arena.enemies.length > 0", 60000);
 await b.evalJs(`(() => { game.debug.god = false; game.arena.hurtPlayer(game.player, 9999, { x: 0, z: 0 }, 0); return true; })()`);
 await b.waitFor(`game.state === "lost"`, 30000);
@@ -156,12 +156,15 @@ await b.evalJs("map.base.open('vault')");
 check(/Lofi fell/.test(await b.evalJs(`document.querySelector(".bv .card").innerText`)), "the vault lists the fight");
 await b.evalJs("map.base.close(); 0");
 
-// Trained archers kill a tier 1 cave sooner. Lofi stands still, the Cub is out of the fight, so the archers do the work.
+// Trained archers clear a tier 1 cave sooner. Lofi stands still and the Cub is out of the fight; the volley is called for
+// the test as if the meter had filled, at the same pace for both levels, so the arrows' strength is what differs.
 const clearTime = async (level) => {
   await b.goto(`${URL}/?cave=1&noauto&archers=6&archerlevel=${level}`);
   await b.waitFor("window.game?.ready && game.arena.ticks > 100", 120000);
   await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; game.debug.speed = 8; const c = game.cub; c.x = c.px = 40; c.z = c.pz = 26; c.down = true; return true; })()`);
+  await b.evalJs(`(() => { let next = 0; window.__call = setInterval(() => { game.cub.down = true; const a = game.arena, e = a.enemies.find((x) => x.targetable); if (e && !a.bowmen.area && a.elapsed >= next) { next = a.elapsed + 6; game.player.lock = e; a.charge = 1; game.input.inject("volley"); } }, 20); return true; })()`);
   await b.waitFor(`game.arena.state === "won" || game.arena.elapsed > 200`, 200000);
+  await b.evalJs(`clearInterval(window.__call)`);
   return b.evalJs(`game.arena.state === "won" ? game.arena.elapsed : 999`);
 };
 const t1 = [await clearTime(1), await clearTime(1)];

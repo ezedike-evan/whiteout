@@ -15,7 +15,7 @@ import { BOWMEN } from "./Bowmen";
 import { caveSpec } from "./CaveSpec";
 import { archerStats, ECON } from "./Economy";
 
-export const RULES = 1;
+export const RULES = 2;
 /** Ten minutes at 60 steps a second; no fight needs more. */
 export const MAX_TICKS = 36000;
 
@@ -38,8 +38,8 @@ export interface RunOutcome {
 
 /** Bytes per step: stick x, stick y, camera angle (2), buttons (2). */
 export const FRAME = 6;
-const BUTTONS = ["light", "heavy", "dodge", "toss", "order", "lock", "confirm"] as const;
-const FIRST_PERSON = 1 << 7;
+const BUTTONS = ["light", "heavy", "dodge", "toss", "order", "lock", "confirm", "volley"] as const;
+const FIRST_PERSON = 1 << 15;
 const TURN = 4096;
 
 export function setupArena(arena: Arena, s: RunSetup) {
@@ -85,6 +85,7 @@ class StoredView implements ViewLink {
       dodge: on("dodge"),
       toss: on("toss"),
       order: on("order"),
+      volley: on("volley"),
       lock: on("lock"),
       confirm: on("confirm"),
       pause: false,
