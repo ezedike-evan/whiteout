@@ -15,6 +15,8 @@ export class CommanderRoom {
   private msg = "";
   private needGas = false;
   private checked = false;
+  /** Is free recruiting open? Null until the chain has answered. */
+  private free: boolean | null = null;
 
   constructor(
     private profile: () => Profile,
@@ -55,7 +57,15 @@ export class CommanderRoom {
     const a = loadAccount();
     if (this.checked || !a || !DEPLOYMENT) return;
     this.checked = true;
-    void this.run("Looking for your Commander...", async () => this.take(await (await chain()).owned(a.address)));
+    void this.run("Looking for your Commander...", () => this.load(a.address));
+  }
+
+  /** What the chain says: the Commander this account owns, and whether a free one can be had. */
+  private async load(address: string) {
+    const c = await chain();
+    const [list, free] = await Promise.all([c.owned(address), c.recruitOpen()]);
+    this.free = free;
+    this.take(list);
   }
 
   private signIn(fresh: boolean) {
@@ -63,7 +73,7 @@ export class CommanderRoom {
       const c = await chain();
       const a = fresh ? await c.createAccount() : await c.recoverAccount();
       this.checked = true;
-      this.take(await c.owned(a.address));
+      await this.load(a.address);
     });
   }
 
@@ -107,11 +117,14 @@ export class CommanderRoom {
     } else {
       body = mine
         ? `<div class="big">COMMANDER #${mine.number}</div><div class="sub"><b>${POWERS[mine.power].name}.</b> ${POWERS[mine.power].does} It is working in your caves now.</div>`
-        : `<div class="big">NO COMMANDER YET</div>
+        : this.free === false
+          ? `<div class="big">ON SALE SOON</div><div class="sub">Your account is ready. A Commander will show here once you have one.</div>`
+          : `<div class="big">NO COMMANDER YET</div>
            <div class="sub">Recruit your first one. It is free, and which of the four powers you get is luck.</div>
            <div class="row"><button class="act" data-cmd="recruit" ${off}>RECRUIT COMMANDER</button></div>`;
       if (this.needGas) {
-        body += `<div class="sub">Free recruiting is resting right now. You can still do it: get free test coins for this account at <b>faucet.sui.io</b>, then press the button again.<br><code>${a.address}</code></div>`;
+        const how = NETWORK === "testnet" ? "get free test coins for this account at <b>faucet.sui.io</b>" : "send a little SUI for the network fee to this account";
+        body += `<div class="sub">We cannot pay the network fee for you right now. You can still do it: ${how}, then press the button again.<br><code>${a.address}</code></div>`;
       }
       body += `${powers}<div class="row"><button class="close" data-cmd="signout" ${off}>Sign out (account ends ${a.address.slice(-4)})</button></div>`;
     }

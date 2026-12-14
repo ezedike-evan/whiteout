@@ -9,11 +9,13 @@ import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { Transaction } from "@mysten/sui/transactions";
 import { launch } from "./cdp.mjs";
 import { NETWORK, RPC, wallet } from "./sui-key.mjs";
+import { readFileSync } from "node:fs";
 
 const arg = (name, d) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : d;
 };
+const DEPLOYMENT = JSON.parse(readFileSync(new globalThis.URL("../src/chain/deployments.json", import.meta.url), "utf8"))[NETWORK];
 const URL = arg("url", "http://localhost:5200");
 const SHOTS = arg("shots", "");
 const b = await launch({ port: Number(arg("port", 9398)) });
@@ -113,6 +115,24 @@ await press('[data-cmd="recruit"]');
 await idle("map.profile.commander || document.querySelector('.bv .msg')?.textContent", 120000);
 const own = await b.evalJs("map.profile.commander");
 check(!!own && own.number > (mine?.number ?? 0), "once the account has coins, it pays the fee itself and gets its Commander", own ? `#${own.number}` : await card());
+
+// ---------------------------------------------------------------- 5. recruiting closed, as it starts on mainnet
+const { objects } = await client.listOwnedObjects({ owner: wallet("admin").toSuiAddress(), type: `${DEPLOYMENT.packageId}::commander::AdminCap` });
+async function setOpen(open) {
+  const tx = new Transaction();
+  tx.moveCall({ target: `${DEPLOYMENT.packageId}::commander::set_free_recruiting`, arguments: [tx.object(objects[0].objectId), tx.object(DEPLOYMENT.collectionId), tx.pure.bool(open)] });
+  const r = await client.signAndExecuteTransaction({ transaction: tx, signer: wallet("admin") });
+  await client.waitForTransaction({ digest: r.Transaction.digest });
+}
+await setOpen(false);
+try {
+  await press('[data-cmd="signout"]');
+  await press('[data-cmd="create"]');
+  await idle("document.querySelector('[data-cmd=signout]')");
+  check((await card()).includes("ON SALE SOON") && !(await b.evalJs("!!document.querySelector('.bv [data-cmd=recruit]')")), "with free recruiting closed there is no recruit button, only 'on sale soon'");
+} finally {
+  await setOpen(true);
+}
 
 // Two expected lines: the refused sponsor calls made above, and Chrome noting that the SDK offers only ES256 (the one
 // passkey algorithm Sui can verify).

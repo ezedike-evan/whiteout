@@ -61,6 +61,13 @@ export async function owned(address: string): Promise<Owned[]> {
     .sort((a, b) => a.number - b.number);
 }
 
+/** Whether the contract is giving Commanders away. The admin turns this on and off; on mainnet it starts off. */
+export async function recruitOpen(): Promise<boolean> {
+  if (!DEPLOYMENT) return false;
+  const { object } = await client.getObject({ objectId: DEPLOYMENT.collectionId, include: { json: true } });
+  return object.json?.free_recruiting === true;
+}
+
 const target = () => `${DEPLOYMENT!.packageId}::commander::recruit`;
 
 /** Never sign a server's bytes blind: they must be exactly one recruit call, sent by this account. */
