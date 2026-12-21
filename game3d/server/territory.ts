@@ -1,0 +1,182 @@
+// Territory jobs: the contract is move/territory. Same two rules as the rest of the server: it builds every transaction
+// itself from checked values, and it signs only fight results it replayed.
+
+import { bcs } from "@mysten/sui/bcs";
+import { Transaction } from "@mysten/sui/transactions";
+import { isValidSuiAddress } from "@mysten/sui/utils";
+import type { YetiProof } from "../src/sim/Commander";
+import { ECON } from "../src/sim/Economy";
+import { decode, FRAME, MAX_TICKS, replay, RULES, validSetup } from "../src/sim/Replay";
+import { GUARDS, siegeLosses } from "../src/sim/Siege";
+import { fail, json, owned, sponsor, yetiGives, type Ctx, type RunBody } from "./api";
+
+export interface TerritoryBody {
+  action?: unknown;
+  place?: unknown;
+  force?: unknown;
+  kind?: unknown;
+  count?: unknown;
+  name?: unknown;
+  clan?: unknown;
+  to?: unknown;
+}
+
+const int = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+const id = (v: unknown): v is string => typeof v === "string" && isValidSuiAddress(v);
+
+async function read(c: Ctx, objectId: string) {
+  const { object } = await c.client.getObject({ objectId, include: { json: true } });
+  return object.json as Record<string, any>;
+}
+
+/** Ask the contract something without sending anything. */
+async function view(c: Ctx, sender: string, build: (tx: Transaction) => void) {
+  const tx = new Transaction();
+  tx.setSender(sender);
+  build(tx);
+  const res = await c.client.simulateTransaction({ transaction: tx, include: { commandResults: true }, checksEnabled: false });
+  const out = res.commandResults?.[0]?.returnValues?.[0]?.bcs;
+  if (!out) throw new Error("the contract did not answer");
+  return out;
+}
+
+export async function baseOf(c: Ctx, address: string): Promise<string | null> {
+  const t = c.d.territory!;
+  const out = await view(c, address, (tx) => tx.moveCall({ target: `${t.packageId}::base::base_of`, arguments: [tx.object(t.configId), tx.pure.address(address)] }));
+  return bcs.option(bcs.Address).parse(out);
+}
+
+async function garrisonOf(c: Ctx, address: string, place: string) {
+  const out = await view(c, address, (tx) => tx.moveCall({ target: `${c.d.territory!.packageId}::location::garrison`, arguments: [tx.object(place)] }));
+  return bcs.vector(bcs.u64()).parse(out).map(Number);
+}
+
+const signed = async (c: Ctx, parts: { toBytes(): Uint8Array }[]) => [...(await c.key.sign(new Uint8Array(parts.flatMap((p) => [...p.toBytes()]))))];
+
+/** The contract prefixes what it expects signed with its domain: the config's id, as text. */
+const domainOf = (c: Ctx) => bcs.vector(bcs.u8()).serialize([...new TextEncoder().encode(c.d.territory!.configId)]);
+const label = (s: string) => bcs.vector(bcs.u8()).serialize([...new TextEncoder().encode(s)]);
+
+/** Add a won cave's loot to the player's Base, if they have one, in the same transaction as the record. */
+export async function credit(c: Ctx, tx: Transaction, address: string, hash: Uint8Array, tier: number, gold: number) {
+  const t = c.d.territory;
+  const base = t && (await baseOf(c, address));
+  if (!t || !base) return;
+  const amounts = [gold, Math.round(gold * ECON.cashPerGold), ECON.gemsByTier[tier - 1]];
+  const proof = await signed(c, [domainOf(c), label("credit"), bcs.Address.serialize(address), bcs.vector(bcs.u8()).serialize([...hash]), bcs.vector(bcs.u64()).serialize(amounts)]);
+  tx.moveCall({
+    target: `${t.packageId}::base::credit`,
+    arguments: [tx.object(t.configId), tx.object(base), tx.pure.vector("u8", [...hash]), tx.pure.vector("u64", amounts), tx.pure.vector("u8", proof)],
+  });
+}
+
+/** Everything a player does with their Base, troops and clan that needs no judging: the contract checks the rules. */
+export async function territory(c: Ctx, address: string, body: TerritoryBody) {
+  const t = c.d.territory;
+  if (!t) return fail(503, "territory is not open yet");
+  const tx = new Transaction();
+  const call = (fn: string, args: Parameters<Transaction["moveCall"]>[0]["arguments"]) => tx.moveCall({ target: `${t.packageId}::${fn}`, arguments: args });
+  const { action, place, force, kind, count, name, clan, to } = body;
+  const done = async () => json(200, await sponsor(c, tx, address));
+
+  if (action === "create") {
+    if (typeof name !== "string" || name.length > 64) return fail(400, "bad region");
+    call("base::create", [tx.object(t.configId), tx.pure.string(name)]);
+    return done();
+  }
+  const base = await baseOf(c, address);
+  if (!base) return fail(409, "make a base first");
+  const places: string[] = Object.values(t.places);
+  const atPlace = typeof place === "string" && places.includes(place);
+  const forces = Array.isArray(force) && force.length === 4 && force.every((n) => int(n, 0, 1_000_000));
+  const troops = () => tx.pure.vector("u64", force as number[]);
+
+  if (action === "train" && int(kind, 0, 3) && int(count, 1, 1000)) call("base::start_training", [tx.object(t.configId), tx.object(base), tx.pure.u8(kind), tx.pure.u64(count), tx.object.clock()]);
+  else if (action === "collect") call("base::collect", [tx.object(base), tx.object.clock()]);
+  // A siege is fought by the force as it stands, and the game holds an army to ECON.maxSoldiers.
+  else if (action === "march" && atPlace && forces && (force as number[]).reduce((a, b) => a + b, 0) <= ECON.maxSoldiers && (force as number[])[1] + (force as number[])[2] === 0) call("location::march", [tx.object(place), tx.object(base), troops(), tx.object.clock()]);
+  else if ((action === "reinforce" || action === "withdraw") && atPlace && forces) call(`location::${action}`, [tx.object(place), tx.object(base), troops(), tx.object.clock()]);
+  else if ((action === "claim" || action === "expire") && atPlace) call(`location::${action}`, [tx.object(place), tx.object(base), tx.object.clock()]);
+  else if (action === "clan-create" && typeof name === "string") call("clan::create", [tx.object(base), tx.pure.string(name)]);
+  else if (action === "clan-invite" && id(clan) && id(to)) call("clan::invite", [tx.object(clan), tx.pure.address(to)]);
+  else if ((action === "clan-join" || action === "clan-leave") && id(clan)) call(`clan::${action.slice(5)}`, [tx.object(clan), tx.object(base)]);
+  else if (action === "clan-send" && id(clan) && id(to) && int(kind, 0, 3) && int(count, 1, 1_000_000)) {
+    const theirs = await baseOf(c, to);
+    if (!theirs || theirs === base) return fail(409, "they have no base");
+    call("clan::send_troops", [tx.object(clan), tx.object(base), tx.object(theirs), tx.pure.u8(kind), tx.pure.u64(count)]);
+  } else return fail(400, "bad request");
+  return done();
+}
+
+/** The same march is always the same dice, so a player cannot shop for a kind seed. */
+export async function siegeSeed(place: string, march: number) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${place}:${march}`));
+  return new DataView(hash).getUint32(0);
+}
+
+/** Replay the fight for a place against the troops the chain says are there, and sign the outcome. */
+export async function siege(c: Ctx, address: string, run: RunBody, place: unknown, yeti?: YetiProof) {
+  const t = c.d.territory;
+  if (!t) return fail(503, "territory is not open yet");
+  if (typeof place !== "string" || !Object.values(t.places).includes(place)) return fail(400, "no such place");
+  if (!run || run.rules !== RULES) return fail(409, "that fight was played on an older version of the game");
+  if (!validSetup(run.setup) || typeof run.inputs !== "string" || run.inputs.length > MAX_TICKS * FRAME * 2) return fail(400, "bad run");
+
+  const at = await read(c, place);
+  const march = at.march;
+  if (!march || march.attacker !== address) return fail(409, "you have no march here");
+  const force = (march.force as string[]).map(Number);
+  const holder: string | null = at.holder;
+  const garrison = holder ? (await garrisonOf(c, address, place)).slice(0, 3) : GUARDS;
+  const undefended = garrison.every((n) => n === 0);
+
+  const base = await baseOf(c, address);
+  const theirs = holder ? await baseOf(c, holder) : null;
+  if (!base || (holder && !theirs)) return fail(409, "make a base first");
+
+  // Nothing about the army is taken from the browser.
+  let won = true;
+  let kills = 0;
+  if (!undefended) {
+    const s = run.setup;
+    const same = s.garrison?.join() === garrison.join();
+    if (!same || s.soldiers !== force[0] || s.level !== 1 || (s.mood ?? 0) !== 0 || s.seed !== (await siegeSeed(place, Number(at.marches)))) return fail(409, "that is not the fight for this march");
+    if (s.power !== null) {
+      const mine = await owned(c, address, "commander::Commander");
+      if (!mine.some((o) => Number(o.json?.power) === s.power) && !(await yetiGives(address, yeti, s.power))) return fail(409, "no Commander with that power on this account");
+    }
+    const out = replay(s, decode(run.inputs));
+    if (out.result === "unfinished") return fail(409, "replaying the fight did not reach a result");
+    won = out.result === "won";
+    kills = out.kills;
+  }
+  const lost = undefended ? { attacker: [0, 0, 0, 0], defender: [0, 0, 0, 0] } : siegeLosses(force, garrison, won, kills);
+  const defender = holder ? lost.defender : [0, 0, 0, 0];
+  const proof = await signed(c, [
+    domainOf(c),
+    label("fight"),
+    bcs.Address.serialize(place),
+    bcs.Address.serialize(address),
+    bcs.u64().serialize(at.marches),
+    bcs.bool().serialize(won),
+    bcs.vector(bcs.u64()).serialize(lost.attacker),
+    bcs.vector(bcs.u64()).serialize(defender),
+  ]);
+
+  const tx = new Transaction();
+  tx.moveCall({
+    target: `${t.packageId}::location::${holder ? "settle_held" : "settle_unheld"}`,
+    arguments: [
+      tx.object(t.configId),
+      tx.object(place),
+      tx.object(base),
+      ...(holder ? [tx.object(theirs!)] : []),
+      tx.pure.bool(won),
+      tx.pure.vector("u64", lost.attacker),
+      ...(holder ? [tx.pure.vector("u64", defender)] : []),
+      tx.pure.vector("u8", proof),
+      tx.object.clock(),
+    ],
+  });
+  return json(200, { ...(await sponsor(c, tx, address)), checked: { won, kills, attackerLosses: lost.attacker, defenderLosses: defender } });
+}

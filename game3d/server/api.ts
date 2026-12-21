@@ -4,6 +4,8 @@
 //   POST /api/name             pay the fee for a player's first name, or a change 30 days or more later
 //   POST /api/record           replay a fight from its inputs, sign the result, pay the fee to put it on record
 //   POST /api/save             pay the fee to back up a player's base on their Lofi
+//   POST /api/territory        pay the fee for a Base, training, marching, garrison and clan actions (server/territory.ts)
+//   POST /api/territory/fight  replay a fight for a named place and sign who won and who died
 //   GET  /api/checkout         is buying open, and at what price
 //   POST /api/checkout         start a card payment for a Commander (Stripe Checkout)
 //   POST /api/stripe-webhook   Stripe says it was paid: mint the Commander to the buyer
@@ -27,10 +29,12 @@ import { yetiMessage, yetisOf } from "../src/chain/yetis";
 import { caveSpec } from "../src/sim/CaveSpec";
 import { buffsOf, yetiPower, type YetiProof } from "../src/sim/Commander";
 import { decode, FRAME, MAX_TICKS, replay, RULES, validSetup, type RunSetup } from "../src/sim/Replay";
+import { credit, siege, territory, type TerritoryBody } from "./territory";
 
 type Env = Record<string, string | undefined>;
 type Network = "testnet" | "mainnet";
-interface Deployment {
+export interface Deployment {
+  territory?: { packageId: string; configId: string; places: { waterfall: string; mine: string; forest: string } };
   packageId: string;
   collectionId: string;
   recordsId: string;
@@ -43,8 +47,8 @@ const MAX_BUDGET = 50_000_000n;
 const MAX_SAVE = 2048;
 
 const networkOf = (env: Env): Network => (env.VITE_SUI_NETWORK === "mainnet" ? "mainnet" : "testnet");
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const fail = (status: number, error: string) => json(status, { error });
+export const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+export const fail = (status: number, error: string) => json(status, { error });
 
 function setup(env: Env) {
   const network = networkOf(env);
@@ -54,10 +58,10 @@ function setup(env: Env) {
   const client = new SuiGrpcClient({ network, baseUrl: `https://fullnode.${network}.sui.io:443` });
   return { d, key, client };
 }
-type Ctx = NonNullable<ReturnType<typeof setup>>;
+export type Ctx = NonNullable<ReturnType<typeof setup>>;
 
 /** Finish a transaction as fee payer and hand it to the player to sign. */
-async function sponsor({ key, client }: Ctx, tx: Transaction, player: string) {
+export async function sponsor({ key, client }: Ctx, tx: Transaction, player: string) {
   tx.setSender(player);
   tx.setGasOwner(key.toSuiAddress());
   // No budget is set, so building simulates the call: one the chain would refuse fails here, unsigned.
@@ -67,7 +71,7 @@ async function sponsor({ key, client }: Ctx, tx: Transaction, player: string) {
   return { bytes: toBase64(bytes), signature };
 }
 
-const owned = async ({ client, d }: Ctx, owner: string, type: string) =>
+export const owned = async ({ client, d }: Ctx, owner: string, type: string) =>
   (await client.listOwnedObjects({ owner, type: `${d.packageId}::${type}`, include: { json: true } })).objects;
 
 async function recruit(c: Ctx, address: string) {
@@ -99,7 +103,7 @@ async function setName(c: Ctx, address: string, name: unknown) {
   }
 }
 
-interface RunBody {
+export interface RunBody {
   rules: number;
   setup: RunSetup;
   inputs: string;
@@ -118,7 +122,7 @@ async function backUp(c: Ctx, address: string, save: unknown) {
 }
 
 /** Does a Mystic Yeti, held by a wallet that agreed to lead this account, give this power? Read from mainnet, now. */
-async function yetiGives(player: string, proof: YetiProof | undefined, power: number) {
+export async function yetiGives(player: string, proof: YetiProof | undefined, power: number) {
   if (!proof || typeof proof.signature !== "string" || !isValidSuiAddress(proof.wallet ?? "")) return false;
   const mainnet = new SuiGrpcClient({ network: "mainnet", baseUrl: "https://fullnode.mainnet.sui.io:443" });
   try {
@@ -135,6 +139,7 @@ async function record(c: Ctx, address: string, run: RunBody, save: unknown, yeti
   if (!validSetup(run.setup) || typeof run.inputs !== "string" || run.inputs.length > MAX_TICKS * FRAME * 2) return fail(400, "bad run");
   const saveBytes = bytesOf(save);
   if (saveBytes.length > MAX_SAVE) return fail(400, "save too big");
+  if (run.setup.garrison) return fail(400, "bad run");
   // A power in the fight must come from a Commander this player really owns.
   if (run.setup.power !== null) {
     const mine = await owned(c, address, "commander::Commander");
@@ -186,6 +191,8 @@ async function record(c: Ctx, address: string, run: RunBody, save: unknown, yeti
       tx.pure.vector("u8", saveBytes),
     ],
   });
+  // Loot from a won cave also goes into the player's Base, under the same fingerprint.
+  if (won) await credit(c, tx, address, hash, s.tier, loot);
   return json(200, { ...(await sponsor(c, tx, address)), checked: { result: out.result, kills: out.kills, seconds: out.seconds, loot } });
 }
 
@@ -279,7 +286,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (text.length > MAX_TICKS * FRAME * 2 + 4096) return fail(413, "too big");
     if (route === "stripe-webhook") return await webhook(env, text, req.headers.get("stripe-signature"));
 
-    let body: { address?: unknown; run?: RunBody; save?: unknown; yeti?: YetiProof; name?: unknown };
+    let body: { address?: unknown; run?: RunBody; save?: unknown; yeti?: YetiProof; name?: unknown } & TerritoryBody;
     try {
       body = JSON.parse(text);
     } catch {
@@ -296,6 +303,8 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (route === "name") return await setName(c, address, body.name);
     if (route === "record") return await record(c, address, body.run as RunBody, body.save, body.yeti);
     if (route === "save") return await backUp(c, address, body.save);
+    if (route === "territory") return await territory(c, address, body);
+    if (route === "territory/fight") return await siege(c, address, body.run as RunBody, body.place, body.yeti);
     return fail(404, "no such thing");
   } catch (e) {
     console.error(route, (e as Error).message);

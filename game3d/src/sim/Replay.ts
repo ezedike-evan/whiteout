@@ -13,6 +13,7 @@ import { seedSim, type Vec } from "../core/math";
 import { Arena, type ViewLink } from "../world/Arena";
 import { BOWMEN } from "./Bowmen";
 import { caveSpec } from "./CaveSpec";
+import { siegeSpec, validGarrison } from "./Siege";
 import { archerStats, ECON } from "./Economy";
 
 export const RULES = 3;
@@ -31,6 +32,8 @@ export interface RunSetup {
    * means 0, so every fight recorded before the tavern replays exactly as it did and RULES stays the same.
    */
   mood?: number;
+  /** A fight for a named place: the defending troops [archers, melee, brutes] instead of a cave. `tier` is ignored. */
+  garrison?: number[];
 }
 
 export interface RunOutcome {
@@ -48,7 +51,7 @@ const FIRST_PERSON = 1 << 15;
 const TURN = 4096;
 
 export function setupArena(arena: Arena, s: RunSetup) {
-  const c = caveSpec(s.tier);
+  const c = s.garrison ? siegeSpec(s.garrison) : caveSpec(s.tier);
   arena.waves = c.waves;
   arena.hasBoss = c.boss;
   arena.iceWave = c.iceWave;
@@ -146,7 +149,7 @@ export const decode = (inputs: string): Uint8Array => Uint8Array.from(atob(input
 /** Is this a setup the game could really produce? */
 export function validSetup(s: RunSetup): boolean {
   const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
-  return !!s && int(s.seed, 0, 0xffffffff) && int(s.tier, 1, 5) && int(s.soldiers, 0, ECON.maxSoldiers) && int(s.level, 1, ECON.maxLevel) && (s.power === null || int(s.power, 0, 3)) && (s.mood === undefined || int(s.mood, 0, 2));
+  return !!s && int(s.seed, 0, 0xffffffff) && int(s.tier, 1, 5) && int(s.soldiers, 0, ECON.maxSoldiers) && int(s.level, 1, ECON.maxLevel) && (s.power === null || int(s.power, 0, 3)) && (s.mood === undefined || int(s.mood, 0, 2)) && (s.garrison === undefined || validGarrison(s.garrison));
 }
 
 /** Play the whole fight again from its inputs. */

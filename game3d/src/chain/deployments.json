@@ -4,7 +4,16 @@
     "collectionId": "0x69c7c4d1c143a64c4d078e5d74b6b7443ba8d58b4b4c33a899df7916be11af22",
     "recordsId": "0x2ab5db1bc1853cdf45a866380f003620041149965da4d37d2fb9b8425fc4d8bd",
     "namesPackageId": "0x1f039e3e7d836c743e4a8ff178ba18396c419f264bceabeda3eddcfb2cba3efa",
-    "namesId": "0xd36fd4042c4662c83bcf015e9d9c309a772006b3292122df6e128b0ac80b6e46"
+    "namesId": "0xd36fd4042c4662c83bcf015e9d9c309a772006b3292122df6e128b0ac80b6e46",
+    "territory": {
+      "packageId": "0x5393c25e785b39b97f3ee0c1d05180ba2968bed568bda2bce3beeda0ecb74326",
+      "configId": "0xaf3a8b7e6875376109aaeb1a25830384b0b034a0c3d32ae6a5e8b00e540da0c9",
+      "places": {
+        "mine": "0x6e9d5b3cacd6780e7d045cd6ef12509f883f122590786193eabf121021120d95",
+        "waterfall": "0x74461ca41602973954156a92471954b10e9cf9db220ff0c385b75a463d52cac6",
+        "forest": "0xef2d2d2a38ba7a471952bc8fe77b506391db6766155faee48e887c442c816567"
+      }
+    }
   },
   "mainnet": null
 }
