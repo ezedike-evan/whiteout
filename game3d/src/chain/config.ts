@@ -11,6 +11,9 @@ export interface Deployment {
   packageId: string;
   collectionId: string;
   recordsId: string;
+  /** The player-name contract (tools/sui-publish-names.mjs). */
+  namesPackageId?: string;
+  namesId?: string;
 }
 
 export const NETWORK: Network = import.meta.env.VITE_SUI_NETWORK === "mainnet" ? "mainnet" : "testnet";
@@ -24,6 +27,10 @@ export interface Account {
   publicKey: string;
   credentialId?: string;
   address: string;
+  /** What the player is called: null when they have none, undefined when not yet looked up. */
+  name?: string | null;
+  /** When the name last changed (ms); it may change again 30 days later. */
+  nameAt?: number;
 }
 
 const KEY = "whiteout.account";

@@ -19,7 +19,7 @@ import { JarvisOverlay } from "./render/JarvisOverlay";
 import { BOWMEN, closestToFocus } from "./sim/Bowmen";
 import { Recorder, RULES, setupArena, startRun, type RunSetup } from "./sim/Replay";
 import { saveRun } from "./chain/runs";
-import { archerStats } from "./sim/Economy";
+import { archerStats, moraleOf, stockNow } from "./sim/Economy";
 import { loadProfile } from "./map/Profile";
 import { jarvis, rank, scoreTarget } from "./sim/Jarvis";
 import { Entities } from "./render/Entities";
@@ -72,6 +72,11 @@ export class Game {
   readonly cave: CaveSpec | null = q.has("cave") ? caveSpec(Number(q.get("cave")) || 1) : null;
   private recorder: Recorder | null = null;
   private setup: RunSetup | null = null;
+  /** How the soldiers feel as they walk in (the tavern's supplies now), or ?mood=0|1|2 for a check. It scales the arrows, and goes into the recorded setup so the replay plays the same fight. */
+  private moodNow(base: ReturnType<typeof loadProfile>, q: URLSearchParams): number {
+    if (q.has("mood")) return Math.max(0, Math.min(2, Number(q.get("mood")) | 0));
+    return moraleOf(stockNow(base, Date.now())).mood;
+  }
   /** The fight's numbers at the moment it was won or lost: the archers keep shooting afterwards. */
   private decided: { kills: number; seconds: number } | null = null;
   readonly level: Level;
@@ -158,7 +163,7 @@ export class Game {
     // A cave is set up by the same function the replay uses, from the army that walked in.
     const base = this.cave ? loadProfile() : null;
     if (this.cave) {
-      this.setup = { seed: 0, tier: this.cave.tier, soldiers: loadCampaign()?.soldiers ?? 0, level: base!.level, power: base!.commander?.power ?? null };
+      this.setup = { seed: 0, tier: this.cave.tier, soldiers: loadCampaign()?.soldiers ?? 0, level: base!.level, power: base!.commander?.power ?? null, mood: this.moodNow(base!, q) };
       setupArena(this.arena, this.setup);
       this.tintForCave(this.cave.tier);
     }
@@ -167,7 +172,7 @@ export class Game {
     // ?targeting=nearest: the archers use the plain "closest to Lofi" chooser instead of Jarvis (to compare).
     if (q.get("targeting") === "nearest") this.arena.bowmen.choose = closestToFocus;
     // Archer level: ?archerlevel=N, else the one trained at the base (a cave opened from the map), else 1. The Commander's power applies too.
-    const level = archerStats(q.has("archerlevel") ? Number(q.get("archerlevel")) || 1 : (base?.level ?? 1), base?.commander?.power);
+    const level = archerStats(q.has("archerlevel") ? Number(q.get("archerlevel")) || 1 : (base?.level ?? 1), base?.commander?.power, this.setup?.mood ?? 0);
     const overridden = q.has("archers") || q.has("archerlevel") || q.has("cooldown");
     if (this.setup ? overridden : soldiers > 0) this.arena.setArchers(soldiers, (Number(q.get("cooldown")) || BOWMEN.cooldown) * level.cooldownMul, level.damageMul);
     this.arena.fx.sink = this.fxRender;

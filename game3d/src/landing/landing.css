@@ -1,0 +1,69 @@
+/* The landing page. Colors and type are the game's: navy, snow, one gold, Lilita One. */
+.lp { position: fixed; inset: 0; overflow: hidden; background: #0d1124 center / cover; color: #bfd3f3; font: 600 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+.lp *, .lp *::before, .lp *::after { box-sizing: border-box; margin: 0; padding: 0; }
+.lp-world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .6s; }
+.lp.live .lp-world { opacity: 1; }
+.lp-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgb(13 17 36 / .82), rgb(13 17 36 / .35) 24%, transparent 44%), linear-gradient(0deg, rgb(13 17 36 / .7), transparent 24%); }
+.lp-brand, .lp-more { position: absolute; top: 20px; z-index: 2; color: #f4f8ff; }
+.lp-brand { left: clamp(20px, 4vw, 56px); font: 400 26px "Lilita One", system-ui, sans-serif; letter-spacing: .06em; }
+.lp-more { right: clamp(20px, 4vw, 56px); top: 26px; font-size: 15px; text-decoration: none; }
+.lp-more:hover { color: #ffd166; }
+.lp :focus-visible { outline: 3px solid #ffd166; outline-offset: 3px; }
+
+.lp-panel { position: absolute; top: 76px; left: clamp(20px, 4vw, 56px); right: 20px; pointer-events: none; opacity: 0; visibility: hidden; transform: translateX(60px);
+  text-shadow: 0 2px 0 rgb(13 17 36 / .9), 0 0 18px rgb(13 17 36 / .9); transition: opacity .35s, transform .6s cubic-bezier(.16, 1, .3, 1), visibility 0s .35s; }
+.lp-panel.on { opacity: 1; visibility: visible; transform: none; transition: opacity .5s .55s, transform .7s .55s cubic-bezier(.16, 1, .3, 1); }
+.lp-panel h1, .lp-panel h2 { font: 400 clamp(34px, 5vw, 70px)/1.02 "Lilita One", system-ui, sans-serif; letter-spacing: .02em; color: #f4f8ff; text-wrap: balance; }
+.lp-panel h1 span { display: block; color: #ffd166; }
+.lp-panel p { margin-top: 12px; max-width: 42ch; font-size: 18px; color: #f4f8ff; }
+
+/* The account card stays put while the world slides behind it. */
+.lp-card { position: absolute; z-index: 2; left: 50%; bottom: 96px; width: min(400px, calc(100% - 32px)); transform: translateX(-50%); }
+.lp .wa.card { position: static; width: 100%; padding: 18px 22px; font-size: 24px; background: rgb(20 24 43 / .93); border: 2px solid #0d1124; box-shadow: 0 8px 0 #0d1124, inset 0 1px 0 rgb(255 255 255 / .1); }
+.lp .wa.card p { font-size: 14px; }
+.lp .wa.card .row { margin-top: 12px; gap: 12px; }
+.lp .wa.card .row:empty { display: none; }
+.lp .wa.card .row a, .lp .wa.card .row button { min-height: 46px; padding: 0 20px; font-size: 18px; border: 2px solid #0d1124; background: #1b2244; color: #f4f8ff; box-shadow: 0 5px 0 #0d1124; }
+.lp .wa.card .row a.main, .lp .wa.card .row button.main { background: #ffd166; color: #14182b; }
+.lp .wa.card .row a:hover, .lp .wa.card .row button:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+.lp .wa.card .row a:active, .lp .wa.card .row button:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 1px 0 #0d1124; }
+.lp .wa.card input { min-height: 46px; user-select: text; -webkit-user-select: text; }
+.lp .wa.card .links { margin-top: 12px; }
+.lp .wa.card .links a, .lp .wa.card .links button { font-size: 15px; }
+.lp .wa.card .bad { margin-top: 10px; padding: 8px 12px; border-radius: 12px; background: #3a1f33; color: #ffd9d2; border: 2px solid #ff8f7a; }
+
+/* The way along: four places on one road. */
+.lp-trail { position: absolute; z-index: 2; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+.lp-trail button { font: 400 16px "Lilita One", system-ui, sans-serif; letter-spacing: .03em; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 2px solid #0d1124; background: rgb(20 24 43 / .9); color: #f4f8ff; cursor: pointer; white-space: nowrap; box-shadow: 0 4px 0 #0d1124; transition: transform .12s, background .2s; }
+.lp-trail button:hover { transform: translateY(-1px); }
+.lp-trail button:active { transform: translateY(3px); box-shadow: 0 1px 0 #0d1124; }
+.lp-trail button[aria-current="true"] { background: #ffd166; color: #14182b; }
+.lp-trail button:disabled { opacity: .35; cursor: default; transform: none; }
+
+/* Wide screens: one low bar, so the characters above it stay in view. */
+@media (min-width: 861px) {
+  .lp-card { width: max-content; max-width: calc(100% - 32px); }
+  .lp .wa.card { display: grid; grid-template-columns: auto auto; grid-template-areas: "title row" "note links" "bad bad"; column-gap: 32px; align-items: center; padding: 14px 22px 16px; }
+  .lp .wa.card h2 { grid-area: title; }
+  .lp .wa.card .note { grid-area: note; max-width: 44ch; }
+  .lp .wa.card .row { grid-area: row; margin: 0; justify-content: flex-end; }
+  .lp .wa.card .row:empty { display: flex; }
+  .lp .wa.card input { width: 210px; }
+  .lp .wa.card .links { grid-area: links; margin-top: 8px; }
+  .lp .wa.card .bad { grid-area: bad; }
+}
+@media (max-width: 860px) {
+  .lp-more { display: none; }
+  .lp-panel { top: 62px; }
+  .lp-panel h1, .lp-panel h2 { font-size: clamp(32px, 9.2vw, 52px); }
+  .lp-panel p { font-size: 15px; }
+  .lp-card { bottom: 82px; }
+  .lp .wa.card { padding: 14px 18px; }
+  .lp .wa.card .note:not([role], .keep) { display: none; }
+  .lp .wa.card input + button { flex: 0 0 auto; }
+  .lp-trail { bottom: 14px; gap: 6px; }
+  .lp-trail [data-go] { font-size: 0; width: 44px; padding: 0; }
+  .lp-trail [data-go]::after { content: attr(data-short); font-size: 16px; }
+}
+@media (max-height: 620px) { .lp-panel p, .lp .wa.card .note:not([role], .keep) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .lp *, .lp *::before { animation: none !important; transition: none !important; } }

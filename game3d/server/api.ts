@@ -1,6 +1,7 @@
 // The game's few server jobs, all under /api. The same handler runs as a Netlify function and on the dev server.
 //
 //   POST /api/sponsor          pay the fee for a player's free Commander
+//   POST /api/name             pay the fee for a player's first name, or a change 30 days or more later
 //   POST /api/record           replay a fight from its inputs, sign the result, pay the fee to put it on record
 //   POST /api/save             pay the fee to back up a player's base on their Lofi
 //   GET  /api/checkout         is buying open, and at what price
@@ -21,6 +22,7 @@ import { Transaction } from "@mysten/sui/transactions";
 import { isValidSuiAddress, toBase64 } from "@mysten/sui/utils";
 import { verifyPersonalMessageSignature } from "@mysten/sui/verify";
 import deployments from "../src/chain/deployments.json";
+import { NAME_RULE, NAME_WAIT_MS } from "../src/chain/nameRules";
 import { yetiMessage, yetisOf } from "../src/chain/yetis";
 import { caveSpec } from "../src/sim/CaveSpec";
 import { buffsOf, yetiPower, type YetiProof } from "../src/sim/Commander";
@@ -32,6 +34,8 @@ interface Deployment {
   packageId: string;
   collectionId: string;
   recordsId: string;
+  namesPackageId?: string;
+  namesId?: string;
 }
 
 /** The most one sponsored action may cost the fee wallet, in MIST (0.05 SUI). */
@@ -70,6 +74,29 @@ async function recruit(c: Ctx, address: string) {
   const tx = new Transaction();
   tx.moveCall({ target: `${c.d.packageId}::commander::recruit`, arguments: [tx.object(c.d.collectionId), tx.object.random()] });
   return json(200, await sponsor(c, tx, address));
+}
+
+async function setName(c: Ctx, address: string, name: unknown) {
+  const { namesPackageId, namesId } = c.d;
+  if (!namesPackageId || !namesId) return fail(503, "names are not open yet");
+  if (typeof name !== "string" || !NAME_RULE.test(name)) return fail(400, "bad name");
+  const [profile] = (await c.client.listOwnedObjects({ owner: address, type: `${namesPackageId}::names::Profile`, include: { json: true } })).objects;
+  // The contract refuses this too; asking first gives the player a plain answer.
+  if (profile && Date.now() < Number(profile.json?.changed_ms) + NAME_WAIT_MS) return fail(409, "too soon");
+  const tx = new Transaction();
+  tx.moveCall({
+    target: `${namesPackageId}::names::${profile ? "rename" : "claim"}`,
+    arguments: [tx.object(namesId), ...(profile ? [tx.object(profile.objectId)] : []), tx.pure.vector("u8", [...new TextEncoder().encode(name)]), tx.object.clock()],
+  });
+  try {
+    return json(200, await sponsor(c, tx, address));
+  } catch (e) {
+    // The contract's abort codes: 1 not an allowed name, 2 taken, 3 too soon.
+    const code = /abort code:? (\d)|, (\d)\) in command/i.exec(String((e as Error).message));
+    const why = { 1: "bad name", 2: "taken", 3: "too soon" }[Number(code?.[1] ?? code?.[2])];
+    if (!why) throw e;
+    return fail(409, why);
+  }
 }
 
 interface RunBody {
@@ -252,7 +279,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (text.length > MAX_TICKS * FRAME * 2 + 4096) return fail(413, "too big");
     if (route === "stripe-webhook") return await webhook(env, text, req.headers.get("stripe-signature"));
 
-    let body: { address?: unknown; run?: RunBody; save?: unknown; yeti?: YetiProof };
+    let body: { address?: unknown; run?: RunBody; save?: unknown; yeti?: YetiProof; name?: unknown };
     try {
       body = JSON.parse(text);
     } catch {
@@ -266,6 +293,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (!c) return fail(503, "sponsor is off");
     if (address === c.key.toSuiAddress()) return fail(400, "bad address");
     if (route === "sponsor") return await recruit(c, address);
+    if (route === "name") return await setName(c, address, body.name);
     if (route === "record") return await record(c, address, body.run as RunBody, body.save, body.yeti);
     if (route === "save") return await backUp(c, address, body.save);
     return fail(404, "no such thing");

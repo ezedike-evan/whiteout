@@ -32,6 +32,11 @@ const check = (ok, what, detail = "") => {
 };
 const mapReady = () => b.waitFor("window.map?.ready", 120000);
 const card = () => b.evalJs("document.querySelector('.bv .card')?.innerText ?? ''");
+// Opening a room is instant, but its card is drawn a moment later: wait for it.
+const openRoom = async (tab) => {
+  await b.evalJs(`map.base.open('${tab}', true), true`);
+  await b.waitFor(`document.querySelector('.bv .card')?.innerText.includes('${tab === "commander" ? "COMMANDER HALL" : "RECORD CHAMBER"}')`, 30000);
+};
 const press = (sel) => b.evalJs(`document.querySelector('.bv ${sel}')?.click(), true`);
 const idle = (what, ms = 90000) => b.waitFor(`!map.base.room.busy && (${what})`, ms);
 
@@ -65,7 +70,7 @@ check(R.fights[4].lost === R.fights[0].lost / 2, "Medic: half the losses", `${R.
 check(await b.evalJs("!performance.getEntriesByType('resource').some((r) => r.name.includes('commanders'))"), "the Sui code is not loaded just by playing");
 
 // ---------------------------------------------------------------- 2. account and Commander on testnet
-await b.evalJs("map.base.open('commander'), true");
+await openRoom('commander');
 check((await card()).includes("GET A COMMANDER"), "a new player is offered an account");
 if (SHOTS) await b.shot(`${SHOTS}/commander-new.png`);
 
@@ -92,7 +97,7 @@ check(junk === 400, "and refuses nonsense", `HTTP ${junk}`);
 await b.evalJs("localStorage.clear(); sessionStorage.clear(); 0");
 await b.goto(`${URL}/?map&noauto&clean`);
 await mapReady();
-await b.evalJs("map.base.open('commander'), true");
+await openRoom('commander');
 await press('[data-cmd="recover"]');
 await idle("map.profile.commander", 120000);
 const back = await b.evalJs("({ a: JSON.parse(localStorage.getItem('whiteout.account') ?? 'null')?.address, c: map.profile.commander })");
@@ -111,7 +116,7 @@ async function fight(soldiers) {
   const r = await b.evalJs("(game.leaveCave(), game.caveResult())");
   await b.goto(`${URL}/?map&noauto&clean`);
   await mapReady();
-  await b.evalJs("map.base.open('record'), true");
+  await openRoom('record');
   await room("document.querySelector('.bv [data-cmd=submit]')");
   return r;
 }
@@ -157,14 +162,14 @@ await b.evalJs("localStorage.removeItem('whiteout.profile'), true");
 await b.goto(`${URL}/?map&noauto&clean`);
 await mapReady();
 check((await b.evalJs("map.profile.loot")) !== 777, "a fresh device starts without the base", `was ${kept.loot} loot`);
-await b.evalJs("map.base.open('record'), true");
+await openRoom('record');
 await room("document.querySelector('.bv [data-cmd=restore]')");
 await press('[data-cmd="restore"]');
 check((await b.evalJs("map.profile.loot")) !== 777, "restoring asks first");
 await press('[data-cmd="restore"]');
 check((await b.evalJs("map.profile.loot")) === 777 && (await b.evalJs("JSON.parse(localStorage.getItem('whiteout.profile')).loot")) === 777, "then brings it back");
 if (SHOTS) await b.shot(`${SHOTS}/record-restored.png`);
-await b.evalJs("map.base.open('commander'), true");
+await openRoom('commander');
 await idle("document.querySelector('[data-cmd=signout]')");
 
 await press('[data-cmd="signout"]');
@@ -179,7 +184,8 @@ await idle("document.querySelector('[data-cmd=recruit]')");
 const second = await b.evalJs("JSON.parse(localStorage.getItem('whiteout.account') ?? 'null')?.address");
 await press('[data-cmd="recruit"]');
 await idle("document.querySelector('.bv code')", 120000);
-check((await card()).includes("faucet.sui.io") && (await card()).includes(second), "with no sponsor and no coins, it says where to get test coins, and for which account");
+const noCoins = await card();
+check(noCoins.includes("faucet.sui.io") && noCoins.includes(second), "with no sponsor and no coins, it says where to get test coins, and for which account", noCoins.includes("faucet.sui.io") ? "" : noCoins.replace(/\s+/g, " ").slice(0, 300));
 const pay = new Transaction();
 const [coin] = pay.splitCoins(pay.gas, [50_000_000]);
 pay.transferObjects([coin], second);

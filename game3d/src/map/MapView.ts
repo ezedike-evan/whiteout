@@ -19,8 +19,10 @@ import { Truck, TRUCK, type TruckEnv, type TruckInput } from "../sim/Truck";
 import { createSky } from "../world/level-sky";
 import { createWeather } from "../world/level-weather";
 import { clearCampaign, loadCampaign, saveCampaign, takeCaveResult } from "./Campaign";
-import { BaseView } from "./BaseView";
-import { applyResult, archerStats, casualties, ECON, newProfile, recruit, sanitize, upgrade, type Profile } from "../sim/Economy";
+import { Base, type BaseHost, type Shot } from "./base/Base";
+import { GATE_Z, LINE_Z } from "./base/layout";
+import { applyResult, archerStats, awayOf, batchDone, batchLeft, casualties, collectBatch, collectTruck, deployedOf, ECON, homeOf, moraleOf, newProfile, sanitize, soldiersSoon, startBatch, startTruck, stockNow, tickStock, trucksFor, truckDone, truckLeft, upgrade, waitingOf, type Profile } from "../sim/Economy";
+import * as Scouting from "../sim/Scouting";
 import { loadProfile, profileOff, saveProfile } from "./Profile";
 import { ACCOUNT_EVENT, loadAccount } from "../chain/config";
 import { AccountPanel } from "../ui/account";
@@ -81,9 +83,19 @@ export class MapView {
   private lockedId: number | null = null;
   /** The base: loot in the vault, soldiers, archer level. Saved in the browser (see Profile.ts). */
   profile!: Profile;
-  base!: BaseView;
+  base!: Base;
+  /** Everything that belongs to the map (ground, sky, caves, trucks): hidden while the camera is in the hold under the base. */
+  private readonly mapRoot = new THREE.Group();
+  private stageEl!: HTMLElement;
+  private canvasEl!: HTMLCanvasElement;
+  /** Whether the base had the screen last frame (the driving camera snaps back behind the truck when it lets go). */
+  private baseWas = false;
+  private saveAcc = 0;
   /** The base's rules as plain functions, for the checks in tools/basecheck.mjs. */
-  readonly econ = { ECON, newProfile, upgrade, recruit, casualties, applyResult, archerStats };
+  readonly econ = {
+    ECON, newProfile, upgrade, startBatch, collectBatch, batchLeft, batchDone, soldiersSoon, casualties, applyResult, archerStats, sanitize,
+    startTruck, collectTruck, truckLeft, truckDone, trucksFor, deployedOf, awayOf, homeOf, waitingOf, stockNow, tickStock, moraleOf, Scouting,
+  };
   /** Loot in the vault, and caves cleared so far. */
   get loot() {
     return this.profile.loot;
@@ -134,12 +146,15 @@ export class MapView {
     this.stage = createStage(canvas);
     fitStage(stageEl, ui);
     const { scene } = this.stage;
+    this.stageEl = stageEl;
+    this.canvasEl = canvas;
+    scene.add(this.mapRoot);
     scene.fog = new THREE.Fog(HAZE, VIEW_RANGE.fogNear, VIEW_RANGE.fogFar);
     scene.background = new THREE.Color(HAZE);
     this.terrain = new Terrain(Number(q.get("seed") ?? 7) | 0);
     this.sky.mesh.renderOrder = 3;
     this.scenery = new Scenery(this.terrain);
-    scene.add(this.terrain.group, this.scenery.group, this.sky.mesh, this.weather.snow);
+    this.mapRoot.add(this.terrain.group, this.scenery.group, this.sky.mesh, this.weather.snow);
     this.outposts = new Outposts(this.outpostWorld(), this.terrain.seed, Math.max(0, Number(q.get("outposts") ?? OUTPOST.count) | 0));
     this.env = {
       heightAt: (x, z) => this.terrain.heightAt(x, z),
@@ -153,8 +168,11 @@ export class MapView {
     this.control = q.has("fly") ? "fly" : "drive";
     this.profile = loadProfile(q);
     // ?soldiers=N sets the convoy for a check; otherwise it is the soldiers the barracks have.
-    if (q.has("soldiers")) this.profile.soldiers = Math.max(0, Number(q.get("soldiers")) | 0);
-    this.convoy.reset(0, 24, 0, this.profile.soldiers);
+    if (q.has("soldiers")) {
+      this.profile.soldiers = Math.max(0, Number(q.get("soldiers")) | 0);
+      this.profile.trucks = trucksFor(this.profile.soldiers);
+    }
+    this.convoy.reset(0, 24, 0, deployedOf(this.profile));
     this.syncRigs();
 
     this.findPlaces();
@@ -181,7 +199,7 @@ export class MapView {
     this.resume(q);
     // Back from a card payment (`?map&bought`): open the Commander room and wait for it to be minted.
     if (q.has("bought")) {
-      this.base.open("commander");
+      this.base.open("commander", true);
       void this.base.room.awaitPurchase();
       history.replaceState(null, "", "?map");
     }
@@ -210,6 +228,8 @@ export class MapView {
       .mh .toast { position:absolute; left:50%; top:70px; transform:translateX(-50%); padding:10px 20px; border-radius:12px; background:rgba(13,17,36,.85); border:3px solid #ffd166; display:none; text-shadow:0 2px 0 #14182b; }
       .mh .basebtn { position:absolute; right:16px; top:56px; padding:6px 14px; border-radius:12px; border:2px solid #ffd166; background:rgba(13,17,36,.78); color:#ffd166; font:inherit; font-size:18px; cursor:pointer; pointer-events:auto; text-shadow:0 2px 0 #14182b; }
       .mh .basebtn:hover { background:#ffd166; color:#14182b; text-shadow:none; }
+      .base-on .mh .toast { left:calc(50% + 150px); max-width:520px; text-align:center; }
+      .base-on .mh .goal, .base-on .mh .prompt, .base-on .mh .loot, .base-on .mp .mini { display:none !important; }
       .mh .loot { position:absolute; right:16px; top:14px; padding:6px 14px; border-radius:12px; background:rgba(13,17,36,.7); font-size:20px; color:#ffd166; text-shadow:0 2px 0 #14182b; }
     `;
     document.head.append(css);
@@ -234,24 +254,69 @@ export class MapView {
       this.keys.clear();
       this.base.toggle();
     });
-    this.base = new BaseView(root, () => this.profile);
-    // The account panel sits under the loot and the BASE button. A signed-in player gets their Commander straight away.
-    this.account = new AccountPanel(104);
-    if (new URLSearchParams(location.search).has("clean")) this.account.show(false);
-    window.addEventListener(ACCOUNT_EVENT, () => this.base.room.accountChanged());
-    if (loadAccount()) queueMicrotask(() => this.base.room.accountChanged());
+    this.baseBtn.title = "Go to your base, or back to the map";
+    this.base = new Base(this.baseHost());
     this.base.onChange = () => {
       // Recruits join the convoy at once; training shows in the next cave.
-      if (this.convoy.soldiers !== this.profile.soldiers) {
-        this.convoy.setSoldiers(this.profile.soldiers);
+      if (this.convoy.soldiers !== deployedOf(this.profile)) {
+        this.convoy.setSoldiers(deployedOf(this.profile));
         this.syncRigs();
       }
       saveProfile(this.profile);
       this.updateHud(true);
     };
+    // The account panel sits under the loot and the BASE button. A signed-in player gets their Commander straight away.
+    this.account = new AccountPanel(104, this.baseBtn);
+    if (new URLSearchParams(location.search).has("clean")) this.account.show(false);
+    window.addEventListener(ACCOUNT_EVENT, () => this.base.room.accountChanged());
+    if (loadAccount()) queueMicrotask(() => this.base.room.accountChanged());
     root.append(this.goal, this.prompt, this.toast, this.lootPill, this.baseBtn);
     ui.append(root);
     this.updateHud(true);
+  }
+
+  /** What the base needs from the map: the scene, the convoy's drawn trucks and the few things it must stop or restore. */
+  private baseHost(): BaseHost {
+    return {
+      stage: this.stageEl,
+      canvas: this.canvasEl,
+      scene: this.stage.scene,
+      camera: this.camera,
+      profile: () => this.profile,
+      gy: (x, z) => this.terrain.heightAt(x, z),
+      rigs: () => this.rigs,
+      lead: () => ({ x: this.truck.s.x, z: this.truck.s.z, yaw: this.truck.s.yaw }),
+      lineUp: () => {
+        // The convoy just outside the gate, facing north, ready to drive.
+        this.convoy.reset(0, LINE_Z - 1, 0, deployedOf(this.profile));
+        this.syncRigs();
+        this.poseTruck(1);
+      },
+      chase: (x, z, yaw) => this.chaseShot(x, z, yaw),
+      mapVisible: (on) => (this.mapRoot.visible = on),
+      halt: () => {
+        this.keys.clear();
+        this.cancelLock();
+        if (document.pointerLockElement) document.exitPointerLock?.();
+        if (this.control !== "drive") this.toggleControl();
+        this.yawOff = this.pitchOff = 0;
+      },
+      setFov: (f) => {
+        this.fov = f;
+        this.camera.fov = f;
+        this.camera.updateProjectionMatrix();
+      },
+      say: (t, s) => this.say(t, s),
+      pointerAllowed: () => !this.shotMode && this.control === "drive",
+    };
+  }
+
+  /** Where the driving camera sits for a truck standing at (x, z) facing `yaw` (the same place driveCamera settles on at rest). */
+  private chaseShot(x: number, z: number, yaw: number): Shot {
+    const g = this.terrain.heightAt(x, z);
+    const bx = Math.sin(yaw);
+    const bz = Math.cos(yaw);
+    return { eye: new THREE.Vector3(x + bx * 7.6, g + 4.6, z + bz * 7.6), look: new THREE.Vector3(x - bx * 3, g + 1.9, z - bz * 3), fov: 66 };
   }
 
   private lootPill!: HTMLElement;
@@ -321,9 +386,11 @@ export class MapView {
    * the result. Returns the address it goes to (tests read it with `noNavigate`).
    */
   enterCave(): string | null {
-    if (this.pilot.state !== "arrived" || this.lockedId === null) return null;
+    if (this.base.active || this.pilot.state !== "arrived" || this.lockedId === null) return null;
     const o = this.outposts.get(this.lockedId);
     if (!o) return null;
+    // The supplies as they are now: the cave reads them to know how the soldiers feel.
+    saveProfile(this.profile);
     this.persist();
     const back = new URLSearchParams(location.search);
     back.delete("cave");
@@ -348,15 +415,15 @@ export class MapView {
     this.snapCam = true;
     // The base as it was when the convoy went in (the page that goes into a cave may have saving off).
     this.profile = c.profile ? sanitize(c.profile) : this.profile;
-    this.profile.soldiers = c.soldiers;
     const r = takeCaveResult();
     if (c.caveId !== null) {
       if (r?.result === "won") this.outposts.clear(c.caveId);
       else this.outposts.release(c.caveId);
       if (r) {
-        const e = applyResult(this.profile, r);
-        if (e.lost > 0) {
-          this.convoy.setSoldiers(this.profile.soldiers);
+        // The fighters were the convoy that went in (`c.soldiers`); their losses come out of the army.
+        const e = applyResult(this.profile, { ...r, deployed: c.soldiers });
+        if (this.convoy.soldiers !== deployedOf(this.profile)) {
+          this.convoy.setSoldiers(deployedOf(this.profile));
           this.syncRigs();
         }
         const lostText = e.lost ? ` · ${e.lost} SOLDIER${e.lost === 1 ? "" : "S"} LOST` : "";
@@ -386,7 +453,6 @@ export class MapView {
 
   /** Keep one drawn cave per outpost: add the new ones, remove the sunk ones, and animate the rest. */
   private syncOutposts() {
-    const scene = this.stage.scene;
     const live = new Set<number>();
     const cam = this.camera.position;
     for (const o of this.outposts.list) {
@@ -401,7 +467,7 @@ export class MapView {
         }
         v = createOutpostView(o, low - 0.3);
         this.outpostViews.set(o.id, v);
-        scene.add(v.root);
+        this.mapRoot.add(v.root);
       }
       const near = Math.hypot(o.x - cam.x, o.z - cam.z) < VIEW_RANGE.fogFar + 30;
       v.pose(o, near);
@@ -441,7 +507,7 @@ export class MapView {
    * The cave is claimed for this patrol, so nobody else can take it. Returns false when there is no free cave or no way.
    */
   lockCave(id?: number): boolean {
-    if (this.control !== "drive") return false;
+    if (this.control !== "drive" || this.base.active) return false;
     let o = id === undefined ? undefined : this.outposts.get(id);
     if (id === undefined) {
       let bd = Infinity;
@@ -613,13 +679,9 @@ export class MapView {
   private bind(canvas: HTMLCanvasElement) {
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
-      if (e.code === "KeyB") {
+      // While the base is on screen it owns the keys (B goes home or back out; Esc steps back).
+      if (this.base.onKey(e)) {
         this.keys.clear();
-        this.base.toggle();
-        return;
-      }
-      if (this.base.isOpen) {
-        if (e.code === "Escape") this.base.close();
         return;
       }
       this.keys.add(e.code);
@@ -646,6 +708,7 @@ export class MapView {
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
     window.addEventListener("blur", () => this.keys.clear());
     canvas.addEventListener("click", (e) => {
+      if (this.base.active) return;
       // From the overview camera a tap picks a cave; otherwise a click grabs the mouse for looking around.
       if (this.control === "drive" && this.camMode === 2) {
         const r = canvas.getBoundingClientRect();
@@ -670,6 +733,7 @@ export class MapView {
     window.addEventListener(
       "wheel",
       (e) => {
+        if (this.base.active) return;
         const k = e.deltaY < 0 ? 1.12 : 1 / 1.12;
         if (this.control === "drive") this.zoom = clamp(this.zoom / k, 0.45, 4);
         else this.speed = clamp(this.speed * k, 4, 400);
@@ -709,21 +773,41 @@ export class MapView {
     this.last = now;
     const dt = Math.min(real, 0.1);
     this.time += dt;
+    const inBase = this.base.active;
     this.stepTruck(dt);
-    this.poseTruck(dt);
+    if (!inBase) this.poseTruck(dt);
     this.syncOutposts();
     this.syncRoute();
     this.updateHud();
-    if (this.control === "drive") this.driveCamera(dt);
+    if (inBase) {
+      // The base flies the camera; the driving camera starts again from behind the truck when it lets go.
+    } else if (this.control === "drive") this.driveCamera(dt);
     else {
       this.move(dt);
       this.updateCamera();
     }
+    this.base.frame(dt);
+    // The tavern's supplies run down by the clock, so the saved number is brought up now and then (a cave reads it when the convoy walks in).
+    this.saveAcc += dt;
+    if (this.saveAcc > 15) {
+      this.saveAcc = 0;
+      saveProfile(this.profile);
+    }
+    if (inBase !== this.baseWas) {
+      this.baseWas = inBase;
+      document.body.classList.toggle("base-on", inBase);
+      this.baseBtn.textContent = inBase ? "BACK TO MAP (B)" : "BASE (B)";
+      if (!inBase) this.snapCam = true;
+    }
     const t = this.terrain;
-    this.hud.shown = t.cull(this.pos.x, this.pos.z, VIEW_RANGE.fogFar + 20);
-    this.scenery.update(dt, this.camera.position, this.convoy.all(), this.outposts.list, this.outposts.version);
-    this.weather.update(this.time);
-    this.sky.setTime(this.time);
+    // The ground is drawn around the camera (not around the fly camera's last spot).
+    const cam = this.camera.position;
+    this.hud.shown = this.mapRoot.visible ? t.cull(cam.x, cam.z, this.base.cullRange()) : 0;
+    if (!this.base.underground) {
+      this.scenery.update(dt, cam, this.convoy.all(), this.outposts.list, this.outposts.version);
+      this.weather.update(this.time);
+      this.sky.setTime(this.time);
+    }
     const r = this.stage.renderer;
     r.info.reset();
     r.render(this.stage.scene, this.camera);
@@ -763,6 +847,14 @@ export class MapView {
   private stepTruck(dt: number) {
     const STEP = 1 / 60;
     this.acc = Math.min(this.acc + dt, 0.25);
+    if (this.base.active) {
+      // At the base the convoy stands still (its trucks are parked by the base); the caves out on the map go on rising and sinking.
+      while (this.acc >= STEP) {
+        this.outposts.step(STEP);
+        this.acc -= STEP;
+      }
+      return;
+    }
     const manual = this.readDriveInput();
     // Any touch of the pedals, wheel or handbrake takes the wheel back from the autopilot.
     const hands = manual.throttle !== 0 || manual.steer !== 0 || manual.handbrake;
@@ -782,11 +874,10 @@ export class MapView {
 
   /** Make one drawn model per truck in the convoy (added to or taken from the scene as the soldier count changes). */
   private syncRigs() {
-    const scene = this.stage.scene;
     const want = this.convoy.trucks;
     while (this.rigs.length < want) {
       const view = createTruckView();
-      scene.add(view.root);
+      this.mapRoot.add(view.root);
       this.rigs.push({ view, y: 0, pitch: 0, roll: 0, spin: 0 });
     }
     while (this.rigs.length > want) this.rigs.pop()!.view.root.removeFromParent();
@@ -799,9 +890,11 @@ export class MapView {
 
   /** Change how many soldiers are on patrol: one truck for every ten. */
   setSoldiers(n: number) {
-    this.convoy.setSoldiers(Math.max(0, n));
+    // Only a test setup can do this (see the keys). The convoy is what the trucks carry, so the test army and its trucks change together.
+    this.profile.soldiers = Math.max(0, Math.min(ECON.maxSoldiers, Math.round(n)));
+    this.profile.trucks = Math.max(this.profile.trucks, trucksFor(this.profile.soldiers));
+    this.convoy.setSoldiers(deployedOf(this.profile));
     this.syncRigs();
-    this.profile.soldiers = this.convoy.soldiers;
     saveProfile(this.profile);
   }
 
@@ -1047,6 +1140,22 @@ export class MapView {
     const n = this.marks.width;
     ctx.clearRect(0, 0, n, n);
     const px = (x: number) => (x / MAP.size + 0.5) * n;
+    // The base: a gold diamond at the gate.
+    {
+      const x = px(0);
+      const y = px(GATE_Z);
+      ctx.beginPath();
+      ctx.moveTo(x, y - 7);
+      ctx.lineTo(x + 6, y);
+      ctx.lineTo(x, y + 7);
+      ctx.lineTo(x - 6, y);
+      ctx.closePath();
+      ctx.fillStyle = "#ffd166";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#14182b";
+      ctx.stroke();
+    }
     const path = this.pilot.path;
     if (path && path.count > 1) {
       ctx.beginPath();
@@ -1127,7 +1236,7 @@ export class MapView {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.frustumCulled = false;
       mesh.renderOrder = 2;
-      this.stage.scene.add(mesh);
+      this.mapRoot.add(mesh);
       this.route = { mesh, starts, version: this.pilot.version };
     }
     const cur = this.route!;
@@ -1331,6 +1440,7 @@ export class MapView {
       truck: { speed: this.truck.forwardSpeed, slide: this.truck.slideSpeed, yaw: this.truck.s.yaw, grip: this.truck.grip, hit: this.truck.hit, t: this.truck.s.t },
       mode: this.mode,
       res: this.quality.scale,
+      base: this.base.info(),
     };
   }
 

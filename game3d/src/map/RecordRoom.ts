@@ -10,7 +10,7 @@ import { Room } from "./Room";
 const chain = () => import("../chain/records");
 
 /** The part of the base worth carrying to another device. The Commander is not here: the chain already knows it. */
-const pack = (p: Profile) => JSON.stringify({ loot: p.loot, soldiers: p.soldiers, level: p.level, cleared: p.cleared, earned: p.earned, lost: p.lost });
+const pack = (p: Profile) => JSON.stringify({ loot: p.loot, cash: p.cash, gems: p.gems, soldiers: p.soldiers, trucks: p.trucks, stock: Math.round(p.stock), level: p.level, cleared: p.cleared, earned: p.earned, lost: p.lost });
 
 export class RecordRoom extends Room {
   private record: Record | null = null;
@@ -67,7 +67,7 @@ export class RecordRoom extends Room {
     try {
       const p = this.profile();
       const s = sanitize(JSON.parse(save));
-      Object.assign(p, { loot: s.loot, soldiers: s.soldiers, level: s.level, cleared: s.cleared, earned: s.earned, lost: s.lost, log: [] });
+      Object.assign(p, { loot: s.loot, soldiers: s.soldiers, trucks: s.trucks, stock: s.stock, stockAt: Date.now(), level: s.level, cleared: s.cleared, earned: s.earned, lost: s.lost, log: [] });
       this.msg = "Your base is back.";
       this.changed();
     } catch {

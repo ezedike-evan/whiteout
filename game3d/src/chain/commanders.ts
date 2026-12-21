@@ -88,11 +88,11 @@ export async function ask<T>(route: string, body?: unknown): Promise<{ status: n
  * Sign a server's transaction with the player's passkey and send it. Never blind: it must be exactly one call to one of
  * `allowed`, sent by this account, with somebody else paying the fee (so nothing of the player's can be spent on it).
  */
-export async function sendSponsored(a: Account, help: Sponsored, allowed: string[]) {
+export async function sendSponsored(a: Account, help: Sponsored, allowed: string[], packageId = DEPLOYMENT?.packageId) {
   const bytes = fromBase64(help.bytes);
   const d = Transaction.from(bytes).getData();
   const call = d.commands.length === 1 ? d.commands[0].MoveCall : undefined;
-  if (d.sender !== a.address || !call || !allowed.map(inPackage).includes(`${call.package}::${call.module}::${call.function}`) || d.gasData.owner === a.address) {
+  if (d.sender !== a.address || !call || !allowed.map((f) => `${packageId}::${f}`).includes(`${call.package}::${call.module}::${call.function}`) || d.gasData.owner === a.address) {
     throw new Error("The server sent an unexpected request. Nothing was signed.");
   }
   const { signature } = await keypairOf(a).signTransaction(bytes);

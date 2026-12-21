@@ -221,7 +221,7 @@ export class CommanderRoom extends Room {
         const how = NETWORK === "testnet" ? "get free test coins for this account at <b>faucet.sui.io</b>" : "send a little SUI for the network fee to this account";
         body += `<div class="sub">We cannot pay the network fee for you right now. You can still do it: ${how}, then press the button again.<br><code>${a.address}</code></div>`;
       }
-      body += `${this.yetiChoices(!!mine?.yeti)}${powers}<div class="row"><button class="close" data-cmd="signout" ${off}>Sign out (account ends ${a.address.slice(-4)})</button></div>`;
+      body += `${this.yetiChoices(!!mine?.yeti)}${powers}<div class="row"><button class="close" data-cmd="signout" ${off}>Sign out${a.name ? ` (${a.name.replace(/[^A-Za-z0-9_]/g, "")})` : ""}</button></div>`;
     }
     const practice = NETWORK === "testnet" && DEPLOYMENT ? `<div class="sub">Practice network: Commanders are free here and will not carry over to the real launch.</div>` : "";
     return `${body}${practice}${this.status()}`;

@@ -1,10 +1,9 @@
 import "@fontsource/lilita-one";
-import { Game, webglWorks } from "./Game";
-import { createUI } from "./ui";
-import { createStubUI } from "./ui/stub";
-import { createLevel } from "./world/level";
-import { createLevelStub } from "./world/levelStub";
-import { MapView } from "./map/MapView";
+import type { Game } from "./Game";
+import type { MapView } from "./map/MapView";
+
+/** Address settings the game reads. With none of them, the visitor gets the landing page. */
+const GAME_KEYS = ["play", "map", "cave", "boss", "wave", "coop", "stub", "nolevel", "nohud", "noauto", "quiet", "fps", "hd", "noaa", "jarvis", "archers", "archerlevel", "targeting", "cooldown", "debug", "bought", "resume", "return", "seed", "soldiers", "clean"];
 
 function showError(msg: string) {
   const el = document.getElementById("stage");
@@ -13,13 +12,16 @@ function showError(msg: string) {
 
 async function boot() {
   await document.fonts.load('40px "Lilita One"').catch(() => {});
+  const q = new URLSearchParams(location.search);
+  // The game and the landing page are loaded apart, so neither pays for the other.
+  if (!GAME_KEYS.some((key) => q.has(key))) return (await import("./landing/page")).startLanding();
+  const { Game, webglWorks } = await import("./Game");
   if (!webglWorks()) throw new Error("no WebGL2");
   const canvas = document.getElementById("view") as HTMLCanvasElement;
   const stage = document.getElementById("stage") as HTMLElement;
   const ui = document.getElementById("ui") as HTMLElement;
   // ?stub: bare floor and no HUD, for logic tests that should not depend on the art.
   // ?nolevel / ?nohud switch off one of the two (used to measure what each costs).
-  const q = new URLSearchParams(location.search);
   // ?map: the overworld on its own (free-fly camera and a debug overlay), no fight.
   if (q.has("map")) {
     // Building the mountains takes a couple of seconds: show a line first, so the page is not blank.
@@ -28,10 +30,12 @@ async function boot() {
     note.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;font:30px 'Lilita One',system-ui;color:#f4f8ff;letter-spacing:.04em";
     ui.append(note);
     await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 20)));
+    const { MapView } = await import("./map/MapView");
     (window as unknown as { map: MapView }).map = new MapView(canvas, stage, ui);
     note.remove();
     return;
   }
+  const [{ createUI }, { createStubUI }, { createLevel }, { createLevelStub }] = await Promise.all([import("./ui"), import("./ui/stub"), import("./world/level"), import("./world/levelStub")]);
   const stub = q.has("stub");
   const game = new Game(canvas, stage, ui, stub || q.has("nolevel") ? createLevelStub : createLevel, stub || q.has("nohud") ? () => createStubUI() : createUI);
   // Sim state and test hooks: window.game.player / cub / enemies / boss / state / wave / camMode ...

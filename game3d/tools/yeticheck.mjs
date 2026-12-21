@@ -44,7 +44,7 @@ await b.waitFor("window.map?.ready", 120000);
 await b.evalJs("localStorage.clear(); sessionStorage.clear(); 0");
 await b.goto(`${URL}/?map&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
-await b.evalJs("map.base.open('commander'), true");
+await b.evalJs("map.base.open('commander', true), true");
 await press('[data-cmd="create"]');
 await room("document.querySelector('[data-cmd=yeti]')");
 const player = await b.evalJs("JSON.parse(localStorage.getItem('whiteout.account')).address");
@@ -79,7 +79,7 @@ check(c?.number === held[0].number && c.power === held[0].number % 4 && !!c.yeti
 check((await card()).includes(`MYSTIC YETI #${c?.number}`), "the room shows it");
 await b.goto(`${URL}/?map&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
-await b.evalJs("map.base.open('commander'), true");
+await b.evalJs("map.base.open('commander', true), true");
 await room("document.querySelector('[data-cmd=drop]')");
 check((await b.evalJs("map.profile.commander?.number")) === c?.number, "and still does after a reload");
 

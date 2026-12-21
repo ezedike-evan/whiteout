@@ -26,6 +26,11 @@ export interface RunSetup {
   level: number;
   /** The Commander's power, or null without one. */
   power: number | null;
+  /**
+   * How the soldiers felt when they went in (0 fine, 1 thirsty, 2 unhappy; see Economy.moraleOf): it scales the arrows' damage. Left out it
+   * means 0, so every fight recorded before the tavern replays exactly as it did and RULES stays the same.
+   */
+  mood?: number;
 }
 
 export interface RunOutcome {
@@ -48,7 +53,7 @@ export function setupArena(arena: Arena, s: RunSetup) {
   arena.hasBoss = c.boss;
   arena.iceWave = c.iceWave;
   arena.cave = { tier: c.tier, name: c.name, hpMul: c.hpMul, dmgMul: c.dmgMul, loot: c.loot, twist: c.twist };
-  const a = archerStats(s.level, s.power);
+  const a = archerStats(s.level, s.power, s.mood ?? 0);
   if (s.soldiers > 0) arena.setArchers(s.soldiers, BOWMEN.cooldown * a.cooldownMul, a.damageMul);
 }
 
@@ -141,7 +146,7 @@ export const decode = (inputs: string): Uint8Array => Uint8Array.from(atob(input
 /** Is this a setup the game could really produce? */
 export function validSetup(s: RunSetup): boolean {
   const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
-  return !!s && int(s.seed, 0, 0xffffffff) && int(s.tier, 1, 5) && int(s.soldiers, 0, ECON.maxSoldiers) && int(s.level, 1, ECON.maxLevel) && (s.power === null || int(s.power, 0, 3));
+  return !!s && int(s.seed, 0, 0xffffffff) && int(s.tier, 1, 5) && int(s.soldiers, 0, ECON.maxSoldiers) && int(s.level, 1, ECON.maxLevel) && (s.power === null || int(s.power, 0, 3)) && (s.mood === undefined || int(s.mood, 0, 2));
 }
 
 /** Play the whole fight again from its inputs. */

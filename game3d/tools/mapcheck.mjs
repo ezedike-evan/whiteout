@@ -97,8 +97,8 @@ check(onMap.ok, "40 s on the real map stays finite and inside it", `ends at ${on
 // 4b. The convoy: one truck per ten soldiers, and the followers keep their places behind the leader.
 const counts = [];
 for (const n of [0, 1, 10, 11, 25, 30, 31, 400]) counts.push([n, await b.evalJs(`(map.setSoldiers(${n}), map.info().trucks)`)]);
-const want = [1, 1, 1, 2, 3, 3, 4, 30];
-check(counts.every(([, got], i) => got === want[i]), "one truck per ten soldiers (at least one, at most 30)", counts.map(([n, g]) => `${n}→${g}`).join(" "));
+const want = [1, 1, 1, 2, 3, 3, 4, 20];
+check(counts.every(([, got], i) => got === want[i]), "one truck per ten soldiers (at least one, at most 20)", counts.map(([n, g]) => `${n}→${g}`).join(" "));
 await b.evalJs("map.setSoldiers(30)");
 const slalom = (steer, speed) => `(t, tr) => ({ throttle: tr.forwardSpeed < ${speed} ? 0.8 : 0.05, steer: ${steer} * Math.sin(t * 0.4), handbrake: false })`;
 const SLALOM = slalom(0.4, 11);

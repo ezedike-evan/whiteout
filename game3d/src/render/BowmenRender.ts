@@ -16,7 +16,7 @@ const FUR = 0xe9f0ff;
 const WOOD = 0x9a6a3a;
 const DARK = 0x232a4a;
 /** Height of the shoulder, where the bow pivots (m). */
-const SHOULDER = 0.85;
+export const SHOULDER = 0.85;
 
 /** A rock shelf jutting out of the wall. +X points into the arena, Z runs along the wall, Y is up. */
 function ledgeParts(): StaticPart[] {
@@ -39,7 +39,7 @@ function ledgeParts(): StaticPart[] {
 }
 
 /** A soldier in a blue parka, facing +X, feet at the origin. */
-function soldierParts(): StaticPart[] {
+export function soldierParts(): StaticPart[] {
   return [
     { geo: G.cyl(0.07, 0.07, 0.34, 6), pos: [0, 0.17, 0.09], color: DARK },
     { geo: G.cyl(0.07, 0.07, 0.34, 6), pos: [0, 0.17, -0.09], color: DARK },
@@ -56,7 +56,7 @@ function soldierParts(): StaticPart[] {
 }
 
 /** The bow and the arm that holds it, modelled around the shoulder (posed at SHOULDER height). */
-function bowParts(): StaticPart[] {
+export function bowParts(): StaticPart[] {
   return [
     { geo: G.capsule(0.055, 0.28, 6), pos: [0.17, 0, 0], rot: [0, 0, Math.PI / 2], color: PARKA },
     { geo: G.torus(0.36, 0.028, 5, 14, Math.PI), pos: [0.2, 0, 0], rot: [0, 0, -Math.PI / 2], color: WOOD },
@@ -65,7 +65,7 @@ function bowParts(): StaticPart[] {
 }
 
 /** An arrow along +X, about a meter long, centered on its middle. */
-function arrowParts(): StaticPart[] {
+export function arrowParts(): StaticPart[] {
   return [
     { geo: G.cyl(0.026, 0.026, 0.9, 5), rot: [0, 0, Math.PI / 2], color: 0xf2c366 },
     { geo: G.cone(0.07, 0.2, 5), pos: [0.55, 0, 0], rot: [0, 0, -Math.PI / 2], color: 0xf4f8ff },

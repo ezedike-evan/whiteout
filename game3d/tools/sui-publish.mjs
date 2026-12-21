@@ -54,7 +54,8 @@ const ids = {
 if (!packageId || Object.values(ids).some((v) => !v)) throw new Error(`could not find the new objects: ${JSON.stringify({ packageId, ...ids })}`);
 
 const all = JSON.parse(readFileSync(record, "utf8"));
-all[NETWORK] = { packageId, collectionId: ids.collectionId, recordsId: ids.recordsId };
+// Keep what other scripts recorded for this network (the names contract).
+all[NETWORK] = { ...all[NETWORK], packageId, collectionId: ids.collectionId, recordsId: ids.recordsId };
 writeFileSync(record, JSON.stringify(all, null, 2) + "\n");
 
 // What the game needs to work: the server's key for signing fight results, the right to mint paid Commanders, and on
