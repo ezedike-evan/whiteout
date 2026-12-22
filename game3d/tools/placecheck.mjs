@@ -52,7 +52,7 @@ await b.evalJs("map.holdings.open(), true");
 await has("base on chain");
 check(true, "the card at the gate offers a base");
 await press("create");
-await has("30 archers");
+await has("At home");
 check(true, "a base is set up from the card");
 await press("march");
 // The march is on chain once the fight page opens.

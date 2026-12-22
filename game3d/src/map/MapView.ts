@@ -251,6 +251,8 @@ export class MapView {
       .mh .goal kbd { font:inherit; padding:0 6px; border-radius:5px; background:#1b2244; color:#f4f8ff; }
       .mh .toast { position:absolute; left:50%; top:70px; transform:translateX(-50%); padding:10px 20px; border-radius:12px; background:rgba(13,17,36,.85); border:3px solid #ffd166; display:none; text-shadow:0 2px 0 #14182b; }
       .mh .basebtn { position:absolute; right:16px; top:56px; padding:6px 14px; border-radius:12px; border:2px solid #ffd166; background:rgba(13,17,36,.78); color:#ffd166; font:inherit; font-size:18px; cursor:pointer; pointer-events:auto; text-shadow:0 2px 0 #14182b; }
+      .mh .clanbtn { right:150px; }
+      .base-on .mh .clanbtn { display:none; }
       .mh .basebtn:hover { background:#ffd166; color:#14182b; text-shadow:none; }
       .base-on .mh .toast { left:calc(50% + 150px); max-width:520px; text-align:center; }
       .base-on .mh .goal, .base-on .mh .prompt, .base-on .mh .loot, .base-on .mp .mini { display:none !important; }
@@ -294,7 +296,18 @@ export class MapView {
     if (new URLSearchParams(location.search).has("clean")) this.account.show(false);
     window.addEventListener(ACCOUNT_EVENT, () => this.base.room.accountChanged());
     if (loadAccount()) queueMicrotask(() => this.base.room.accountChanged());
-    root.append(this.goal, this.prompt, this.toast, this.lootPill, this.baseBtn);
+    const clanBtn = document.createElement("button");
+    clanBtn.className = "basebtn clanbtn";
+    clanBtn.textContent = "CLAN";
+    clanBtn.tabIndex = -1;
+    clanBtn.addEventListener("pointerdown", (e) => e.preventDefault());
+    clanBtn.addEventListener("click", () => {
+      this.keys.clear();
+      if (this.holdings.isOpen) this.holdings.close();
+      else this.holdings.openClan();
+    });
+    clanBtn.title = "Your clan: invite, join, send troops";
+    root.append(this.goal, this.prompt, this.toast, this.lootPill, this.baseBtn, clanBtn);
     ui.append(root);
     this.updateHud(true);
   }

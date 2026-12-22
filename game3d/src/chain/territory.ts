@@ -121,14 +121,56 @@ const CALLS = {
   withdraw: "location::withdraw",
   claim: "location::claim",
   expire: "location::expire",
+  "clan-create": "clan::create",
+  "clan-invite": "clan::invite",
+  "clan-join": "clan::join",
+  "clan-leave": "clan::leave",
+  "clan-send": "clan::send_troops",
 } as const;
 
 /** Do one thing with the base or a place; the server builds it, the passkey signs it. */
-export function act(a: Account, action: keyof typeof CALLS, body: { place?: string; force?: number[]; kind?: number; count?: number; name?: string } = {}) {
+export function act(a: Account, action: keyof typeof CALLS, body: { place?: string; force?: number[]; kind?: number; count?: number; name?: string; clan?: string; to?: string } = {}) {
   return send(a, "territory", { action, ...body }, [CALLS[action]]);
 }
 
 /** The server replays the fight, signs who won and who died, and the passkey puts it on chain. */
 export function report(a: Account, s: SiegeRun, yeti?: YetiProof) {
   return send(a, "territory/fight", { place: s.place, run: s.run, yeti }, ["location::settle_unheld", "location::settle_held"]);
+}
+
+export interface ClanState {
+  id: string;
+  name: string;
+  leader: string;
+  /** Address and chosen name, if any. */
+  members: { address: string; name: string | null }[];
+  invited: string[];
+}
+
+export async function readClan(id: string): Promise<ClanState> {
+  const o = await json(id);
+  const members: string[] = (o.members?.contents ?? []).map(String);
+  return {
+    id,
+    name: String(o.name ?? ""),
+    leader: String(o.leader),
+    members: await Promise.all(members.map(async (address) => ({ address, name: await nameOf(address).catch(() => null) }))),
+    invited: (o.invited?.contents ?? []).map(String),
+  };
+}
+
+/** A name or an address, as an address. Names are looked up in the names contract. */
+export async function resolve(who: string): Promise<string | null> {
+  const w = who.trim();
+  if (/^0x[0-9a-fA-F]{64}$/.test(w)) return w.toLowerCase();
+  if (!DEPLOYMENT?.namesId || !NAME_RULE.test(w)) return null;
+  const reg = await json(DEPLOYMENT.namesId);
+  const table = reg.taken?.id as string | undefined;
+  if (!table) return null;
+  try {
+    const { dynamicField } = await client.getDynamicField({ parentId: table, name: { type: "0x1::string::String", bcs: bcs.string().serialize(w).toBytes() } });
+    return bcs.Address.parse(dynamicField.value.bcs);
+  } catch {
+    return null;
+  }
 }

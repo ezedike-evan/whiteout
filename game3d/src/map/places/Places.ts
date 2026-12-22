@@ -8,6 +8,7 @@ import { ACCOUNT_EVENT, loadAccount } from "../../chain/config";
 import { GUARDS, siegeSeed } from "../../sim/Siege";
 import type { Profile } from "../../sim/Economy";
 import { Room } from "../Room";
+import { ClanCard } from "./ClanCard";
 import { placeModel } from "./PlaceModel";
 import { findSites, SITE_KEEP_OUT, type PlaceKey, type Site, type SiteLand } from "./sites";
 
@@ -67,6 +68,7 @@ export class Places {
   private readonly prompt = document.createElement("div");
   private readonly el = document.createElement("div");
   private readonly card = new Card(() => this.draw());
+  readonly clan: ClanCard;
   private states = new Map<PlaceKey, PlaceState>();
   private base: BaseState | null = null;
   private near: Site | null = null;
@@ -100,6 +102,7 @@ export class Places {
     this.el.className = "pl-card";
     this.el.hidden = true;
     host.ui.append(this.prompt, this.el);
+    this.clan = new ClanCard(host.ui);
     window.addEventListener(ACCOUNT_EVENT, () => void this.refresh());
   }
 
@@ -138,7 +141,7 @@ export class Places {
   }
 
   get isOpen() {
-    return !this.el.hidden;
+    return !this.el.hidden || this.clan.isOpen;
   }
   get canOpen() {
     return !!this.near && !this.isOpen;
@@ -169,7 +172,7 @@ export class Places {
     } catch (e) {
       console.warn("places:", (e as Error).message);
     }
-    if (this.isOpen && !this.card.waiting) this.draw();
+    if (!this.el.hidden && !this.card.waiting) this.draw();
   }
 
   /** Troop numbers are for the holder and their clan only. */
@@ -236,6 +239,12 @@ export class Places {
   close() {
     this.el.hidden = true;
     this.at = null;
+    this.clan.close();
+  }
+
+  openClan() {
+    this.host.halt();
+    this.clan.open();
   }
 
   private account() {
@@ -325,6 +334,7 @@ export class Places {
     }
     html += `${this.card.foot()}<div class="row">${button("close", "Close (Esc)")}</div>`;
     this.el.innerHTML = html;
+    this.el.onkeydown = (e) => e.stopPropagation();
     for (const [cmd, fn] of Object.entries(actions)) this.el.querySelector(`[data-cmd="${cmd}"]`)?.addEventListener("click", fn);
   }
 
