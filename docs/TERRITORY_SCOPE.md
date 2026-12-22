@@ -4,6 +4,14 @@ Deadline: **2026-12-31** (10 days). Source: `Whiteout Territory Wars - Build Spe
 `FULL_SCOPE.md` / `BUILD_BRIEFING.md` disagree, Territory Wars wins: clans and player-versus-player, removed
 there, are back.
 
+## 0. Status, 2026-12-22
+
+T0 to T5 are done and checked on testnet: contract (`move/territory/`), server routes, three places on the map, attack and
+defend with the existing fight, clans with troop send. Left: T6 (logo, video, X posts), and the extras (S1 Jarvis intel,
+S1b Seal, S2 region picker, S3 Discord, S4 Black Train). Known gaps: the cave convoy is still a browser army, separate from the
+on-chain troops; new bases start with free troops (a fake-account farm risk before mainnet); the garrison is public on chain
+(hiding it is in `docs/POST_MVP.md`). Details of the build order below are the plan as written.
+
 ## 1. Built
 
 Checked on 2026-12-21: TypeScript compiles, Move tests pass (11 whiteout, 7 names). The browser checks in

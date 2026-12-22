@@ -159,6 +159,23 @@ convoy never drops below 10. Soldiers come back only by recruiting. All of it is
 ![The mansion: archer training](docs/media/map/19-base-mansion.png)
 ![The vault: loot and the last fights](docs/media/map/20-base-vault.png)
 
+**Territory Wars.** Three named places stand on the map: the **East Waterfall** (water), the **Old Mine** (gold) and the **North Forest**
+(lumber). Drive to one and press `Enter` for the card at its gate. A **base on chain** (30 archers, 100 gold to start) holds your
+resources and troops; training is a mint: the chain takes the gold, keeps the time, and gives the troops only once it is up. March
+archers on a place and the fight opens: against its wild guards if nobody holds it, or against the holder's garrison if someone
+does (the game plays the defenders, so the holder need not be online). The server replays the fight and signs who won and who died;
+the chain moves the troops, burns the dead, and the winner garrisons the place. A held place grows a palisade and watchtowers, and
+cleaners sent there gather its resource by the chain's clock. Only the holder's clan sees the garrison; everyone else reads
+"troops unknown". The **CLAN** button founds a clan, invites by player name, joins with a code and sends troops to a clanmate.
+Contracts: `move/territory/` (`sui move test`, 17 tests). Checks on real testnet: `node tools/territorycheck.mjs` (the contract through
+the server), `placecheck.mjs`, `warcheck.mjs` (one player takes a place from another) and `clancheck.mjs` (two browsers, two passkeys).
+
+![A held place: palisade, towers, workers](docs/media/territory/held.png)
+![The card at a place's gate](docs/media/territory/card.png)
+![The clan card](docs/media/territory/clan.png)
+
+Two armies, for now: the convoy that fights caves is still the browser's (lodge barracks), while troops for places live on chain.
+
 **Sui.** An account is a face, fingerprint or security key (a passkey): no password, seed phrase or wallet app, and the fee is
 paid for the player. Sign in or make an account from the panel on the first screen and on the map, or play as a guest.
 Everything runs on testnet today. Contracts: `move/whiteout/` (tests: `sui move test`).
@@ -214,7 +231,7 @@ Shortcuts: `?boss` jumps to the RIMEJAWs, `?wave=4` starts at the icefall wave, 
 |---|---|
 | `game3d/` | The game: 3D, Three.js + TypeScript + Vite. Every model and animation is built in code. |
 | `game/` | The original 2D version (Phaser), kept as the gameplay reference. `npm run dev` → http://localhost:5199 |
-| `move/` | The Sui contracts: Commanders, and the Lofi and Jarvis records. |
+| `move/` | The Sui contracts: Commanders, the Lofi and Jarvis records, player names, and territory (bases, troops, places, clans). |
 | `docs/` | Game design, the 3D build spec, screenshots. |
 | `tools/` | Small headless-browser helper used for testing. |
 
