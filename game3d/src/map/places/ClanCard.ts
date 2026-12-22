@@ -4,6 +4,9 @@ import { WARRIORS } from "../../sim/Siege";
 import { loadAccount } from "../../chain/config";
 import type { BaseState, ClanState } from "../../chain/territory";
 import { Room } from "../Room";
+import { loadMemory, saveMemory } from "../../chain/intelMemory";
+import { ruleIntel, type Warning } from "../../sim/Intel";
+import { PLACES, placeKey } from "../../world/catalogue";
 
 const chain = () => import("../../chain/territory");
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -34,6 +37,9 @@ export class ClanCard {
   private base: BaseState | null = null;
   private clan: ClanState | null = null;
   private loaded = false;
+  /** Jarvis's report on the places the clan holds, or null while he is still looking. */
+  private report: Warning[] | null = null;
+  private looked = 0;
 
   constructor(ui: HTMLElement) {
     this.el.className = "pl-card";
@@ -67,6 +73,34 @@ export class ClanCard {
     }
     this.loaded = true;
     this.draw();
+    void this.jarvis();
+  }
+
+  /** Jarvis reads the places the clan holds, compares them with what he saw last time, and remembers what he saw now. */
+  private async jarvis() {
+    const a = loadAccount();
+    if (!a || !this.clan || !this.base) return void ((this.report = null), this.draw());
+    this.report = null;
+    const c = await chain();
+    try {
+      const clan = this.clan.members.map((m) => m.address);
+      const places = await c.readHeldBy([a.address, ...clan]);
+      const now = places.map((p) => ({ key: p.key, name: this.nameOf(p.key), marches: p.marches, holder: p.holder, garrison: p.garrison.reduce((x, y) => x + y, 0), holderName: p.clanName ?? p.holderName }));
+      const before = loadMemory(a.address);
+      const home = this.base.troops.reduce((x, y) => x + y, 0);
+      this.report = ruleIntel({ me: a.address, clan, before, now, home });
+      // Remember what he saw, so the next report is about what happened since.
+      saveMemory(a.address, now.map((n) => ({ key: n.key, name: n.name, marches: n.marches, holder: n.holder })));
+      this.looked = now.length;
+    } catch (e) {
+      this.report = [];
+      console.warn("jarvis:", (e as Error).message);
+    }
+    this.draw();
+  }
+
+  private nameOf(key: string) {
+    return PLACES.find((p) => placeKey(p[0]) === key)?.[0] ?? key;
   }
 
   private doing(waiting: string, fn: (c: Awaited<ReturnType<typeof chain>>) => Promise<void>) {
@@ -128,6 +162,10 @@ export class ClanCard {
             this.card.say(`Sent ${count}.`);
           });
       }
+      html += `<h3 style="margin:14px 0 4px;font:inherit;font-size:19px;color:#ffd166">Jarvis reports</h3>`;
+      if (!this.report) html += `<p>Jarvis is looking at your clan's places...</p>`;
+      else if (!this.report.length) html += `<p>${this.looked ? "All quiet. Nothing has marched on your clan's places since you last looked." : "Your clan holds no places yet. Take one, and Jarvis will watch it for you."}</p>`;
+      else html += this.report.map((w) => `<p data-warn="${w.level}" style="border-left:4px solid ${["", "#bfd3f3", "#ffd166", "#ff6b6b"][w.level]};padding-left:9px"><b style="color:#f4f8ff">${esc(w.text)}</b>${w.advice ? `<br>${esc(w.advice)}` : ""}</p>`).join("");
       html += `<div class="row">${btn("leave", "Leave the clan")}</div>`;
       actions.leave = () => this.doing("Leaving. Check your device...", (c) => c.act(a, "clan-leave", { clan: clan.id }));
     }

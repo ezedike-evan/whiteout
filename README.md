@@ -172,7 +172,7 @@ each kind of place takes its own (purifier, pump operator and engineer at water;
 sawyer and planter in a forest; and so on, 42 in all). Two gather, the third raises the place's quality. The **machine** has
 levels 1 to 5 (more output, room for more workers, a bigger model on the map) and an upgrade costs gold plus a resource from another
 kind of place. Taking a place breaks its machine one level and sends its workers home. Only the holder's clan sees the garrison;
-everyone else reads "troops unknown". The **CLAN** button founds a clan, invites by player name, joins with a code and sends
+everyone else reads "troops unknown". **Jarvis watches your clan's places.** Open the clan card and he reports what happened since you last looked: places marched on, thin walls, places that fell and to whom, and how many warriors to send from home (`src/sim/Intel.ts`, rule-based, with a seat for a language model; `node tools/intelcheck.mjs`). The **CLAN** button founds a clan, invites by player name, joins with a code and sends
 troops to a clanmate. Contracts: `move/territory/` (`sui move test`, 22 tests); the list of places is one data file,
 `game3d/src/world/catalogue.ts`. Checks on real testnet: `territorycheck.mjs` (the contract through the server),
 `placecheck.mjs` (the world map, travel, take a place, train workers), `warcheck.mjs` (one player takes a place from another)

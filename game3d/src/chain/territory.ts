@@ -113,6 +113,13 @@ export async function readHolders(): Promise<Record<string, string | null>> {
   return out;
 }
 
+/** Every place held by one of `who` (a player and their clanmates), read in full: for Jarvis's report. */
+export async function readHeldBy(who: string[]): Promise<PlaceState[]> {
+  const holders = await readHolders();
+  const keys = Object.entries(holders).filter(([, h]) => h && who.includes(h)).map(([k]) => k).slice(0, 24);
+  return Promise.all(keys.map((k) => readPlace(k)));
+}
+
 export async function readPlace(key: PlaceKey): Promise<PlaceState> {
   const id = T!.places[key];
   const [o, garrison, staff, pending] = await Promise.all([

@@ -85,6 +85,8 @@ await ann.has("you lead it");
 await ann.b.waitFor("!!document.querySelector('.pl-card:not([hidden]) code')", 60000);
 const code = await ann.b.evalJs("document.querySelector('.pl-card:not([hidden]) code').innerText");
 check(/^0x[0-9a-f]{64}$/.test(code), "Ann founds a clan and gets its code", code.slice(0, 12));
+await ann.has("Your clan holds no places yet");
+check(true, "Jarvis reads the chain for the clan's places and reports none yet");
 if (SHOTS) await wait(600), await ann.b.shot(`${SHOTS}/clan-ann.png`);
 
 await ann.type("cwho", name);

@@ -98,7 +98,7 @@ Each step ends with something visible and a check.
 | T4 | Attack and defend using the existing fight | Account B takes the waterfall from account A |
 | T5 | `Clan` and a clanmate troop send (split and transfer in one transaction) | 500 troops arrive on the other account |
 | T6 | Submission: logo, demo video, README, X posts | Submitted |
-| S1 | Jarvis clan intel (MemWal), in game first | A warning based on past attacks |
+| S1 | Jarvis clan intel (MemWal), in game first | A warning based on past attacks. **Built in game** (rules, memory in the browser); MemWal and a language model are the next step |
 | S1b | Seal on that intel | A member reads it; after leaving the clan they cannot read new reports |
 | S2 | Region picker | Label on the `Base` |
 | S3 | Discord bot with allowance (after T5) | An alert appears, and a send order moves troops |
