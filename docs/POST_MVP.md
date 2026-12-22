@@ -16,3 +16,12 @@ it replays a fight. False intel depends on this: there is nothing to fake while 
 ## More realistic places (2026-12-21)
 
 The waterfall, mine and forest ship as simple toon models for the MVP. Afterwards, give them a more realistic look.
+
+## Jarvis memory on MemWal (todo, 2026-12-22)
+
+Jarvis's clan intel remembers what he saw in the browser (`game3d/src/chain/intelMemory.ts`). To move it to MemWal
+(`@mysten-incubation/memwal`, testnet relayer `https://relayer.dev.memwal.ai`):
+- the player or admin creates a MemWal account; `MEMWAL_ACCOUNT_ID` and `MEMWAL_PRIVATE_KEY` go in the Netlify environment (never in the page);
+- a server route holds the key and reads and writes one namespace per clan, and checks a player signature on every save so nobody can write fake reports;
+- confirm whether the client is safe in a browser before any browser path;
+- then Seal on top: a member who leaves the clan cannot read new reports.
