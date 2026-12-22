@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 320" role="img" aria-label="WHITEOUT: Territory Wars">
+  <rect width="1100" height="320" rx="44" fill="#0d1124"/>
+  <g transform="translate(40 32) scale(.5)"><image href="logo-mark.svg" width="512" height="512"/></g>
+  <text x="360" y="178" font-family="'Lilita One','Arial Black',Impact,sans-serif" font-size="128" font-weight="900" fill="#f4f8ff" stroke="#14182b" stroke-width="10" paint-order="stroke" letter-spacing="3">WHITEOUT</text>
+  <text x="364" y="248" font-family="'Lilita One','Arial Black',Impact,sans-serif" font-size="50" font-weight="900" fill="#ffd166" letter-spacing="9">TERRITORY WARS</text>
+</svg>

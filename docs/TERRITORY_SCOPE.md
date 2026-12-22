@@ -6,7 +6,7 @@ there, are back.
 
 ## 0. Status, 2026-12-22
 
-T0 to T5 are done and checked on testnet: contract (`move/territory/`), server routes, three places on the map, attack and
+T0 to T5, Jarvis clan intel (S1, rules and browser memory) and the world (116 places, workers apart from warriors, machinery levels) are done and checked on testnet; the logo and X post drafts (`docs/X_POSTS.md`) are made. T0 to T5: contract (`move/territory/`), server routes, three places on the map, attack and
 defend with the existing fight, clans with troop send. Left: T6 (logo, video, X posts), and the extras (S1 Jarvis intel,
 S1b Seal, S2 region picker, S3 Discord, S4 Black Train). Known gaps: the cave convoy is still a browser army, separate from the
 on-chain troops; new bases start with free troops (a fake-account farm risk before mainnet); the garrison is public on chain

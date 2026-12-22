@@ -378,8 +378,8 @@ export class Places {
       const b = this.base;
       if (!a) html += `<p>Sign in with the panel at the top right to fight for it.</p>`;
       else if (!b) {
-        html += `<p>You need a base on chain first. It comes with 30 archers and 100 gold.</p><div class="row">${button("create", "Set up my base", true)}</div>`;
-        actions.create = () => this.doing("Setting up your base. Check your device...", (c) => c.act(a, "create", { name: "" }));
+        html += `<p>You need a base on chain first. It comes with 30 archers and 100 gold. Where in the world is it?</p><div class="row"><input id="region" style="width:210px" maxlength="60" placeholder="Your city or region" value="${esc(this.region)}">${button("create", "Set up my base", true)}</div>`;
+        actions.create = () => this.doing("Setting up your base. Check your device...", (c) => c.act(a, "create", { name: (this.el.querySelector<HTMLInputElement>("#region")?.value ?? this.region).trim().slice(0, 60) }));
       } else {
         const home = b.troops;
         const workersHome = [0, 1, 2].map((r) => b.workers[workerKind(w[3], r)] ?? 0);
@@ -457,6 +457,8 @@ export class Places {
     count?.addEventListener("input", relabel);
   }
   private pick = 0;
+  /** Where the player's base is, guessed from their clock: "Africa/Lagos" becomes "Lagos". */
+  private region = (Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").split("/").pop()!.replace(/_/g, " ");
   private count = 10;
 
   private trainLabel() {

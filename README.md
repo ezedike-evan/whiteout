@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/media/brand/logo.png" alt="WHITEOUT: Territory Wars" width="560"></p>
+
 # WHITEOUT
 
 A curse froze the mountain. You are **Lofi**, and at your side is your **Yeti**, a partner that fights with you,
@@ -164,7 +166,7 @@ and deltas, oceans and seas, oil fields, gold and metal mines, gems and rare ear
 coffee and tea, deserts, glaciers, power stations, ports, and clean-up zones (the Niger Delta spill, the Pacific garbage patch).
 15 are in Nigeria. Press `M` or the WORLD button for the world map, pick a pin and travel there; the truck lands at its gate.
 
-A **base on chain** (30 archers, 100 gold to start) holds resources and troops. **Warriors** (13 kinds: archer, shieldbearer, brute,
+A **base on chain** (30 archers, 100 gold to start, and the region of the world it stands in) holds resources and troops. **Warriors** (13 kinds: archer, shieldbearer, brute,
 crossbowman, sled rider, medic, siege engineer, harpooner, sapper, ranger, standard bearer, scout, yeti guard) march and fight:
 against a place's wild guards if nobody holds it, or against the holder's garrison if someone does. The server replays the fight and
 signs who won and who died; the chain moves the troops, burns the dead, and the winner garrisons the place. **Workers never fight**:
