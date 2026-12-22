@@ -64,7 +64,7 @@ const dog = watchdog();
 const _c = check;
 // Both need a base; the card at a place's gate makes it, so go there.
 for (const p of [ann, ben]) {
-  await p.b.evalJs(`(() => { map.holdings.open(map.holdings.sites[2]); return true; })()`);
+  await p.b.evalJs(`(() => { map.holdings.open(map.holdings.sites[0]); return true; })()`);
   await p.has("base on chain");
   await p.press("create");
   await p.has("At home");
@@ -109,7 +109,7 @@ await ann.has("Sent 12");
 check(true, "Ann sends 12 archers");
 await ben.b.evalJs("map.holdings.close(), map.holdings.openClan(), true");
 await ben.has("Send troops");
-check((await ben.card()).includes("archers (42)"), "Ben has 42 archers now", (await ben.card()).match(/archers \(\d+\)/)?.[0]);
+check((await ben.card()).includes("archer (42)"), "Ben has 42 archers now", (await ben.card()).match(/archers \(\d+\)/)?.[0]);
 if (SHOTS) await wait(600), await ben.b.shot(`${SHOTS}/clan-ben.png`);
 
 await ben.press("leave");

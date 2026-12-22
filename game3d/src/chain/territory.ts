@@ -25,16 +25,25 @@ export interface PlaceState {
   march: { attacker: string; force: number[]; expiresAt: number } | null;
   marches: number;
   rate: number;
-  /** archers, melee, brutes, cleaners */
+  /** The machine, 1 to 5, and the place's quality in percent counting the specialists at work. */
+  level: number;
+  quality: number;
+  /** Warriors on the walls, by kind (0 to 12). */
   garrison: number[];
+  /** Workers at the place by role: gatherers, gatherers, specialists. */
+  staff: number[];
+  /** Gathered and not yet claimed. */
+  pending: number;
 }
 
 export interface BaseState {
   id: string;
   clan: string | null;
   troops: number[];
-  /** gold, cash, gems, water, lumber, sand */
-  resources: number[];
+  /** Amount by resource number (0 gold, 1 cash, 2 gems, 3 water, 4 lumber, 5 sand, 16 and up for the rest). */
+  resources: Record<number, number>;
+  /** Warriors at home by kind 0 to 12; workers at home by kind number (16 and up). */
+  workers: Record<number, number>;
   training: { kind: number; count: number; readyAt: number } | null;
 }
 
@@ -65,10 +74,21 @@ export async function readBase(address: string): Promise<BaseState | null> {
   const id = await baseId(address);
   if (!id) return null;
   const [o, troops] = await Promise.all([json(id), view("base::troops_home", (tx) => [tx.object(id)])]);
-  const resources = [0, 0, 0, 0, 0, 0];
+  const resources: Record<number, number> = {};
   for (const e of o.resources?.contents ?? []) resources[Number(e.key)] = Number(e.value);
+  // Workers are dynamic fields keyed by their kind number; read each kind the player could own.
+  const workers: Record<number, number> = {};
+  const fields = await client.listDynamicFields({ parentId: id, limit: 100 });
+  await Promise.all(
+    fields.dynamicFields.map(async (f) => {
+      const kind = f.name.bcs.length === 1 ? f.name.bcs[0] : -1;
+      if (kind < 16 || !f.childId) return;
+      const stack = await json(f.childId);
+      workers[kind] = Number(stack.count ?? 0);
+    }),
+  );
   const t = o.training;
-  return { id, clan: o.clan ?? null, troops: counts(troops), resources, training: t ? { kind: Number(t.kind), count: Number(t.count), readyAt: Number(t.ready_at) } : null };
+  return { workers, id, clan: o.clan ?? null, troops: counts(troops), resources, training: t ? { kind: Number(t.kind), count: Number(t.count), readyAt: Number(t.ready_at) } : null };
 }
 
 async function nameOf(owner: string) {
@@ -78,9 +98,30 @@ async function nameOf(owner: string) {
   return typeof name === "string" && NAME_RULE.test(name) ? name : null;
 }
 
+/** Who holds each place, in one batch of reads: for the pins on the world map. */
+export async function readHolders(): Promise<Record<string, string | null>> {
+  const entries = Object.entries(T!.places);
+  const out: Record<string, string | null> = {};
+  for (let i = 0; i < entries.length; i += 50) {
+    const chunk = entries.slice(i, i + 50);
+    const { objects } = await client.getObjects({ objectIds: chunk.map(([, id]) => id), include: { json: true } });
+    objects.forEach((o, k) => {
+      const holder = o instanceof Error ? null : (o.json as Record<string, any> | null)?.holder;
+      out[chunk[k][0]] = typeof holder === "string" ? holder : null;
+    });
+  }
+  return out;
+}
+
 export async function readPlace(key: PlaceKey): Promise<PlaceState> {
   const id = T!.places[key];
-  const [o, garrison] = await Promise.all([json(id), view("location::garrison", (tx) => [tx.object(id)])]);
+  const [o, garrison, staff, pending] = await Promise.all([
+    json(id),
+    view("location::garrison", (tx) => [tx.object(id)]),
+    view("location::staff", (tx) => [tx.object(id)]),
+    view("location::pending", (tx) => [tx.object(id), tx.object.clock()]),
+  ]);
+  const crew = counts(staff);
   const holder: string | null = o.holder ?? null;
   let holderName: string | null = null;
   let holderClan: string | null = null;
@@ -102,7 +143,11 @@ export async function readPlace(key: PlaceKey): Promise<PlaceState> {
     march: m ? { attacker: m.attacker, force: m.force.map(Number), expiresAt: Number(m.expires_at) } : null,
     marches: Number(o.marches),
     rate: Number(o.rate),
+    level: Number(o.level),
+    quality: Math.min(200, Number(o.quality) + 2 * crew[2]),
     garrison: counts(garrison),
+    staff: crew,
+    pending: Number(bcs.u64().parse(pending)),
   };
 }
 
@@ -118,6 +163,9 @@ const CALLS = {
   collect: "base::collect",
   march: "location::march",
   reinforce: "location::reinforce",
+  assign: "location::assign",
+  recall: "location::recall",
+  upgrade: "location::upgrade",
   withdraw: "location::withdraw",
   claim: "location::claim",
   expire: "location::expire",
@@ -129,7 +177,7 @@ const CALLS = {
 } as const;
 
 /** Do one thing with the base or a place; the server builds it, the passkey signs it. */
-export function act(a: Account, action: keyof typeof CALLS, body: { place?: string; force?: number[]; kind?: number; count?: number; name?: string; clan?: string; to?: string } = {}) {
+export function act(a: Account, action: keyof typeof CALLS, body: { place?: string; force?: number[]; kind?: number; role?: number; count?: number; name?: string; clan?: string; to?: string } = {}) {
   return send(a, "territory", { action, ...body }, [CALLS[action]]);
 }
 

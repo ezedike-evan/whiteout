@@ -44,9 +44,9 @@ async function player(port) {
     await b.waitFor(`!!document.querySelector('.pl-card:not([hidden]) [data-cmd="${cmd}"]:not(:disabled)')`, 120000);
     await b.evalJs(`document.querySelector('.pl-card:not([hidden]) [data-cmd="${cmd}"]').click(), true`);
   };
-  const forest = `map.holdings.sites.find((x) => x.key === "forest")`;
-  const arrive = () => b.evalJs(`(() => { const s = ${forest}; map.convoy.reset(s.x + Math.sin(s.yaw) * 24, s.z + Math.cos(s.yaw) * 24, s.yaw); map.syncRigs(); map.snapCam = true; return true; })()`);
-  const openForest = () => b.evalJs(`map.holdings.open(${forest}), true`);
+  const forest = "cross-river-forest";
+  const arrive = () => b.evalJs(`map.holdings.travel(${JSON.stringify(forest)}), (() => { const s = map.holdings.sites[0]; map.convoy.reset(s.x + Math.sin(s.yaw) * 24, s.z + Math.cos(s.yaw) * 24, s.yaw); map.syncRigs(); map.snapCam = true; return true; })()`);
+  const openForest = () => b.evalJs(`map.holdings.open(map.holdings.sites[0]), true`);
   return { b, card, has, press, arrive, openForest };
 }
 
@@ -85,7 +85,7 @@ check(true, "Ann has a base");
 await conquer(ann, "Ann");
 check(true, "Ann holds the forest");
 // Leave only 6 archers on the wall.
-await ann.b.evalJs(`import('/src/chain/territory.ts').then(async (c) => { const a = JSON.parse(localStorage.getItem('whiteout.account')); const s = await c.readPlace('forest'); await c.act(a, 'withdraw', { place: s.id, force: [s.garrison[0] - 6, 0, 0, 0] }); return true; })`);
+await ann.b.evalJs(`import('/src/chain/territory.ts').then(async (c) => { const a = JSON.parse(localStorage.getItem('whiteout.account')); const s = await c.readPlace('cross-river-forest'); await c.act(a, 'withdraw', { place: s.id, force: s.garrison.map((n, k) => (k === 0 ? n - 6 : 0)) }); return true; })`);
 check(true, "Ann pulls most archers home, leaving 6");
 
 await ben.arrive();
@@ -93,9 +93,9 @@ await ben.openForest();
 await ben.has("base on chain");
 await ben.press("create");
 await ben.has("At home");
-await ben.has("North Forest");
+await ben.has("Cross River forest");
 const seen = await ben.card();
-check(/Held by/.test(seen) && !/archers on the walls|fighters on the walls/.test(seen) && /Nobody outside their clan knows/.test(seen), "Ben, an outsider, is not told her troop numbers", JSON.stringify(seen.slice(0, 140)));
+check(/Held by/.test(seen) && !/On the walls/.test(seen) && /Nobody outside their clan knows/.test(seen), "Ben, an outsider, is not told her troop numbers", JSON.stringify(seen.slice(0, 140)));
 await conquer(ben, "Ben");
 check(true, "Ben took the forest from Ann");
 await ben.press("home");

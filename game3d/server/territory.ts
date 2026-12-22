@@ -7,7 +7,7 @@ import { isValidSuiAddress } from "@mysten/sui/utils";
 import type { YetiProof } from "../src/sim/Commander";
 import { ECON } from "../src/sim/Economy";
 import { decode, FRAME, MAX_TICKS, replay, RULES, validSetup } from "../src/sim/Replay";
-import { GUARDS, siegeLosses, siegeSeed } from "../src/sim/Siege";
+import { garrisonOf as fightersOf, GUARDS, siegeLosses, siegeSeed, soldiersOf, WARRIORS } from "../src/sim/Siege";
 import { fail, json, owned, sponsor, yetiGives, type Ctx, type RunBody } from "./api";
 
 export interface TerritoryBody {
@@ -19,9 +19,14 @@ export interface TerritoryBody {
   name?: unknown;
   clan?: unknown;
   to?: unknown;
+  role?: unknown;
 }
 
 const int = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+/** A kind the contract knows: a warrior (0 to 12) or one of the 42 worker kinds (16 to 57). */
+const validKind = (v: unknown): v is number => int(v, 0, WARRIORS.length - 1) || int(v, 16, 57);
+/** What the game's own guards are, by warrior kind, so the same loss rules apply to them. */
+const guardsAsKinds = () => WARRIORS.map((_, k) => GUARDS[k] ?? 0);
 const id = (v: unknown): v is string => typeof v === "string" && isValidSuiAddress(v);
 
 async function read(c: Ctx, objectId: string) {
@@ -76,7 +81,7 @@ export async function territory(c: Ctx, address: string, body: TerritoryBody) {
   if (!t) return fail(503, "territory is not open yet");
   const tx = new Transaction();
   const call = (fn: string, args: Parameters<Transaction["moveCall"]>[0]["arguments"]) => tx.moveCall({ target: `${t.packageId}::${fn}`, arguments: args });
-  const { action, place, force, kind, count, name, clan, to } = body;
+  const { action, place, force, kind, count, name, clan, to, role } = body;
   const done = async () => json(200, await sponsor(c, tx, address));
 
   if (action === "create") {
@@ -88,19 +93,22 @@ export async function territory(c: Ctx, address: string, body: TerritoryBody) {
   if (!base) return fail(409, "make a base first");
   const places: string[] = Object.values(t.places);
   const atPlace = typeof place === "string" && places.includes(place);
-  const forces = Array.isArray(force) && force.length === 4 && force.every((n) => int(n, 0, 1_000_000));
+  const forces = Array.isArray(force) && force.length === WARRIORS.length && force.every((n) => int(n, 0, 1_000_000));
   const troops = () => tx.pure.vector("u64", force as number[]);
 
-  if (action === "train" && int(kind, 0, 3) && int(count, 1, 1000)) call("base::start_training", [tx.object(t.configId), tx.object(base), tx.pure.u8(kind), tx.pure.u64(count), tx.object.clock()]);
+  if (action === "train" && validKind(kind) && int(count, 1, 1000)) call("base::start_training", [tx.object(t.configId), tx.object(base), tx.pure.u8(kind), tx.pure.u64(count), tx.object.clock()]);
   else if (action === "collect") call("base::collect", [tx.object(base), tx.object.clock()]);
   // A siege is fought by the force as it stands, and the game holds an army to ECON.maxSoldiers.
-  else if (action === "march" && atPlace && forces && (force as number[]).reduce((a, b) => a + b, 0) <= ECON.maxSoldiers && (force as number[])[1] + (force as number[])[2] === 0) call("location::march", [tx.object(place), tx.object(base), troops(), tx.object.clock()]);
+  else if (action === "march" && atPlace && forces && soldiersOf(force as number[]) <= ECON.maxSoldiers) call("location::march", [tx.object(place), tx.object(base), troops(), tx.object.clock()]);
   else if ((action === "reinforce" || action === "withdraw") && atPlace && forces) call(`location::${action}`, [tx.object(place), tx.object(base), troops(), tx.object.clock()]);
+  else if (action === "assign" && atPlace && int(role, 0, 2) && int(count, 1, 1000)) call("location::assign", [tx.object(place), tx.object(base), tx.pure.u8(role), tx.pure.u64(count), tx.object.clock()]);
+  else if (action === "recall" && atPlace && int(role, 0, 2) && int(count, 1, 1000)) call("location::recall", [tx.object(place), tx.object(base), tx.pure.u8(role), tx.pure.u64(count), tx.object.clock()]);
+  else if (action === "upgrade" && atPlace) call("location::upgrade", [tx.object(place), tx.object(base), tx.object.clock()]);
   else if ((action === "claim" || action === "expire") && atPlace) call(`location::${action}`, [tx.object(place), tx.object(base), tx.object.clock()]);
   else if (action === "clan-create" && typeof name === "string") call("clan::create", [tx.object(base), tx.pure.string(name)]);
   else if (action === "clan-invite" && id(clan) && id(to)) call("clan::invite", [tx.object(clan), tx.pure.address(to)]);
   else if ((action === "clan-join" || action === "clan-leave") && id(clan)) call(`clan::${action.slice(5)}`, [tx.object(clan), tx.object(base)]);
-  else if (action === "clan-send" && id(clan) && id(to) && int(kind, 0, 3) && int(count, 1, 1_000_000)) {
+  else if (action === "clan-send" && id(clan) && id(to) && validKind(kind) && int(count, 1, 1_000_000)) {
     const theirs = await baseOf(c, to);
     if (!theirs || theirs === base) return fail(409, "they have no base");
     call("clan::send_troops", [tx.object(clan), tx.object(base), tx.object(theirs), tx.pure.u8(kind), tx.pure.u64(count)]);
@@ -121,7 +129,8 @@ export async function siege(c: Ctx, address: string, run: RunBody, place: unknow
   if (!march || march.attacker !== address) return fail(409, "you have no march here");
   const force = (march.force as string[]).map(Number);
   const holder: string | null = at.holder;
-  const garrison = holder ? (await garrisonOf(c, address, place)).slice(0, 3) : GUARDS;
+  const defenders = holder ? await garrisonOf(c, address, place) : null;
+  const garrison = defenders ? fightersOf(defenders) : GUARDS;
   const undefended = garrison.every((n) => n === 0);
 
   const base = await baseOf(c, address);
@@ -134,7 +143,7 @@ export async function siege(c: Ctx, address: string, run: RunBody, place: unknow
   if (!undefended) {
     const s = run.setup;
     const same = s.garrison?.join() === garrison.join();
-    if (!same || s.soldiers !== force[0] || s.level !== 1 || (s.mood ?? 0) !== 0 || s.seed !== (await siegeSeed(place, Number(at.marches)))) return fail(409, "that is not the fight for this march");
+    if (!same || s.soldiers !== soldiersOf(force) || s.level !== 1 || (s.mood ?? 0) !== 0 || s.seed !== (await siegeSeed(place, Number(at.marches)))) return fail(409, "that is not the fight for this march");
     if (s.power !== null) {
       const mine = await owned(c, address, "commander::Commander");
       if (!mine.some((o) => Number(o.json?.power) === s.power) && !(await yetiGives(address, yeti, s.power))) return fail(409, "no Commander with that power on this account");
@@ -144,8 +153,9 @@ export async function siege(c: Ctx, address: string, run: RunBody, place: unknow
     won = out.result === "won";
     kills = out.kills;
   }
-  const lost = undefended ? { attacker: [0, 0, 0, 0], defender: [0, 0, 0, 0] } : siegeLosses(force, garrison, won, kills);
-  const defender = holder ? lost.defender : [0, 0, 0, 0];
+  const none = WARRIORS.map(() => 0);
+  const lost = undefended ? { attacker: none, defender: none } : siegeLosses(force, defenders ?? guardsAsKinds(), won, kills);
+  const defender = holder ? lost.defender : none;
   const proof = await signed(c, [
     domainOf(c),
     label("fight"),

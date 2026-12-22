@@ -159,22 +159,30 @@ convoy never drops below 10. Soldiers come back only by recruiting. All of it is
 ![The mansion: archer training](docs/media/map/19-base-mansion.png)
 ![The vault: loot and the last fights](docs/media/map/20-base-vault.png)
 
-**Territory Wars.** Three named places stand on the map: the **East Waterfall** (water), the **Old Mine** (gold) and the **North Forest**
-(lumber). Drive to one and press `Enter` for the card at its gate. A **base on chain** (30 archers, 100 gold to start) holds your
-resources and troops; training is a mint: the chain takes the gold, keeps the time, and gives the troops only once it is up. March
-archers on a place and the fight opens: against its wild guards if nobody holds it, or against the holder's garrison if someone
-does (the game plays the defenders, so the holder need not be online). The server replays the fight and signs who won and who died;
-the chain moves the troops, burns the dead, and the winner garrisons the place. A held place grows a palisade and watchtowers, and
-cleaners sent there gather its resource by the chain's clock. Only the holder's clan sees the garrison; everyone else reads
-"troops unknown". The **CLAN** button founds a clan, invites by player name, joins with a code and sends troops to a clanmate.
-Contracts: `move/territory/` (`sui move test`, 17 tests). Checks on real testnet: `node tools/territorycheck.mjs` (the contract through
-the server), `placecheck.mjs`, `warcheck.mjs` (one player takes a place from another) and `clancheck.mjs` (two browsers, two passkeys).
+**Territory Wars.** The map is the world: **116 real places** at their real longitude and latitude, in 14 kinds: waterfalls, lakes
+and deltas, oceans and seas, oil fields, gold and metal mines, gems and rare earths, coal and iron, forests, farmland, cocoa,
+coffee and tea, deserts, glaciers, power stations, ports, and clean-up zones (the Niger Delta spill, the Pacific garbage patch).
+15 are in Nigeria. Press `M` or the WORLD button for the world map, pick a pin and travel there; the truck lands at its gate.
+
+A **base on chain** (30 archers, 100 gold to start) holds resources and troops. **Warriors** (13 kinds: archer, shieldbearer, brute,
+crossbowman, sled rider, medic, siege engineer, harpooner, sapper, ranger, standard bearer, scout, yeti guard) march and fight:
+against a place's wild guards if nobody holds it, or against the holder's garrison if someone does. The server replays the fight and
+signs who won and who died; the chain moves the troops, burns the dead, and the winner garrisons the place. **Workers never fight**:
+each kind of place takes its own (purifier, pump operator and engineer at water; miner, blaster and assayer at a mine; lumberjack,
+sawyer and planter in a forest; and so on, 42 in all). Two gather, the third raises the place's quality. The **machine** has
+levels 1 to 5 (more output, room for more workers, a bigger model on the map) and an upgrade costs gold plus a resource from another
+kind of place. Taking a place breaks its machine one level and sends its workers home. Only the holder's clan sees the garrison;
+everyone else reads "troops unknown". The **CLAN** button founds a clan, invites by player name, joins with a code and sends
+troops to a clanmate. Contracts: `move/territory/` (`sui move test`, 22 tests); the list of places is one data file,
+`game3d/src/world/catalogue.ts`. Checks on real testnet: `territorycheck.mjs` (the contract through the server),
+`placecheck.mjs` (the world map, travel, take a place, train workers), `warcheck.mjs` (one player takes a place from another)
+and `clancheck.mjs` (two browsers, two passkeys).
 
 ![A held place: palisade, towers, workers](docs/media/territory/held.png)
 ![The card at a place's gate](docs/media/territory/card.png)
 ![The clan card](docs/media/territory/clan.png)
 
-Two armies, for now: the convoy that fights caves is still the browser's (lodge barracks), while troops for places live on chain.
+Two armies, for now: the convoy that fights caves is still the browser's (lodge barracks), while troops for places live on chain. In the fight itself every warrior plays as ranged, melee or heavy, at its own strength; their own moves are not built yet.
 
 **Sui.** An account is a face, fingerprint or security key (a passkey): no password, seed phrase or wallet app, and the fee is
 paid for the player. Sign in or make an account from the panel on the first screen and on the map, or play as a guest.

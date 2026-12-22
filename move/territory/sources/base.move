@@ -12,7 +12,7 @@ use sui::table::{Self, Table};
 use sui::vec_map::{Self, VecMap};
 use whiteout_territory::troops;
 
-/// 0 gold, 1 cash, 2 gems, 3 water, 4 lumber, 5 sand. A new resource only needs a new number.
+/// 0 gold, 1 cash, 2 gems, 3 water, 4 lumber, 5 sand, then 16 and up for the rest. A new resource only needs a new number.
 const GOLD: u8 = 0;
 const CASH: u8 = 1;
 const MAX_BATCH: u64 = 1000;
@@ -77,19 +77,35 @@ fun init(ctx: &mut TxContext) {
         id: object::new(ctx),
         verifier: vector[],
         domain: vector[],
-        // archer, melee, brute, cleaner. Times are per unit: ten archers take three minutes.
-        units: vector[
-            Unit { gold: 6, cash: 0, ms: 18_000 },
-            Unit { gold: 8, cash: 0, ms: 24_000 },
-            Unit { gold: 20, cash: 5, ms: 60_000 },
-            Unit { gold: 5, cash: 0, ms: 12_000 },
-        ],
+        units: default_units(),
         start_archers: 30,
         start_gold: 100,
         bases: table::new(ctx),
         runs: table::new(ctx),
     });
     transfer::public_transfer(AdminCap { id: object::new(ctx) }, ctx.sender());
+}
+
+/// Times are per unit: ten archers take three minutes. Warriors by kind; every worker kind costs the same until tuned.
+fun default_units(): vector<Unit> {
+    let warriors = vector[
+        Unit { gold: 6, cash: 0, ms: 18_000 }, // archer
+        Unit { gold: 8, cash: 0, ms: 24_000 }, // shieldbearer
+        Unit { gold: 20, cash: 5, ms: 60_000 }, // brute
+        Unit { gold: 14, cash: 0, ms: 40_000 }, // crossbowman
+        Unit { gold: 12, cash: 2, ms: 36_000 }, // sled rider
+        Unit { gold: 10, cash: 0, ms: 30_000 }, // medic
+        Unit { gold: 18, cash: 4, ms: 50_000 }, // siege engineer
+        Unit { gold: 9, cash: 0, ms: 28_000 }, // harpooner
+        Unit { gold: 15, cash: 3, ms: 45_000 }, // sapper
+        Unit { gold: 8, cash: 0, ms: 24_000 }, // ranger
+        Unit { gold: 25, cash: 8, ms: 70_000 }, // standard bearer
+        Unit { gold: 10, cash: 2, ms: 30_000 }, // scout
+        Unit { gold: 50, cash: 20, ms: 120_000 }, // yeti guard
+    ];
+    vector::tabulate!(troops::worker_end() as u64, |k| {
+        if (k < warriors.length()) warriors[k] else Unit { gold: 5, cash: 0, ms: 12_000 }
+    })
 }
 
 public fun set_verifier(_: &AdminCap, config: &mut Config, key: vector<u8>, domain: vector<u8>) {
@@ -129,7 +145,7 @@ public fun set_region(base: &mut Base, region: String, ctx: &TxContext) {
 public fun start_training(config: &Config, base: &mut Base, kind: u8, count: u64, clock: &Clock, ctx: &TxContext) {
     assert_owner(base, ctx);
     assert!(base.training.is_none(), EBusy);
-    assert!(count > 0 && count <= MAX_BATCH && kind < troops::kinds(), EBadBatch);
+    assert!(count > 0 && count <= MAX_BATCH && troops::is_valid(kind), EBadBatch);
     let unit = config.units[kind as u64];
     spend(base, GOLD, unit.gold * count);
     spend(base, CASH, unit.cash * count);
@@ -164,6 +180,8 @@ public(package) fun verify(config: &Config, message: &vector<u8>, signature: &ve
 }
 
 public(package) fun domain(config: &Config): vector<u8> { config.domain }
+
+public(package) fun spend_resource(base: &mut Base, kind: u8, amount: u64) { spend(base, kind, amount); }
 
 public(package) fun add_resource(base: &mut Base, kind: u8, amount: u64) {
     if (amount == 0) return;
@@ -202,6 +220,13 @@ public fun resource(base: &Base, kind: u8): u64 {
 }
 
 public fun troops_home(base: &Base): vector<u64> { troops::all(&base.id) }
+
+/// How many workers of a role are at home, for the place kind 0 (the first kind), tests only.
+#[test_only]
+public fun workers_home(base: &Base, role: u8): u64 { troops::count(&base.id, troops::worker(0, role)) }
+
+#[test_only]
+public fun credit_for_testing(base: &mut Base, kind: u8, amount: u64) { add_resource(base, kind, amount); }
 
 #[test_only]
 public fun init_for_testing(ctx: &mut TxContext) { init(ctx); }

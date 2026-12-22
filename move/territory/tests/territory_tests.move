@@ -18,7 +18,7 @@ fun world(): (Scenario, Clock, ID, ID) {
     base::init_for_testing(s.ctx());
     s.next_tx(ADMIN);
     let cap = s.take_from_sender<AdminCap>();
-    location::create(&cap, b"East Waterfall".to_string(), 3, 10, s.ctx());
+    location::create(&cap, b"East Waterfall".to_string(), 3, 0, 100, 4, 10, s.ctx());
     s.return_to_sender(cap);
     let ann = new_base(&mut s, ANN);
     let ben = new_base(&mut s, BEN);
@@ -46,8 +46,8 @@ fun ann_takes(s: &mut Scenario, clock: &Clock, ann: ID) {
     s.next_tx(ANN);
     let mut place = s.take_shared<Location>();
     let mut home = s.take_shared_by_id<Base>(ann);
-    location::march(&mut place, &mut home, vector[10, 0, 0, 0], clock, s.ctx());
-    location::settle_unheld_for_testing(&mut place, &mut home, true, vector[2, 0, 0, 0], clock, s.ctx());
+    location::march(&mut place, &mut home, vector[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], clock, s.ctx());
+    location::settle_unheld_for_testing(&mut place, &mut home, true, vector[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], clock, s.ctx());
     ts::return_shared(place);
     ts::return_shared(home);
 }
@@ -56,7 +56,7 @@ fun ann_takes(s: &mut Scenario, clock: &Clock, ann: ID) {
 fun a_new_base_has_starting_troops_and_gold() {
     let (mut s, clock, ann, _) = world();
     let home = s.take_shared_by_id<Base>(ann);
-    assert!(base::troops_home(&home) == vector[30, 0, 0, 0]);
+    assert!(base::troops_home(&home) == vector[30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert!(base::resource(&home, 0) == 100);
     ts::return_shared(home);
     done(s, clock);
@@ -78,7 +78,7 @@ fun training_pays_now_and_delivers_after_the_time() {
     assert!(base::resource(&home, 0) == 40);
     clock.increment_for_testing(180_000);
     base::collect(&mut home, &clock, s.ctx());
-    assert!(base::troops_home(&home) == vector[40, 0, 0, 0]);
+    assert!(base::troops_home(&home) == vector[40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     ts::return_shared(config);
     ts::return_shared(home);
     done(s, clock);
@@ -137,25 +137,25 @@ fun taking_an_empty_place_leaves_the_survivors_there() {
     let place = s.take_shared<Location>();
     let home = s.take_shared_by_id<Base>(ann);
     assert!(location::holder(&place) == option::some(ANN));
-    assert!(location::garrison(&place) == vector[8, 0, 0, 0]);
-    assert!(base::troops_home(&home) == vector[20, 0, 0, 0]);
+    assert!(location::garrison(&place) == vector[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(base::troops_home(&home) == vector[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     ts::return_shared(place);
     ts::return_shared(home);
     done(s, clock);
 }
 
 #[test]
-fun cleaners_gather_by_the_clock_and_stop_after_a_day() {
+fun workers_gather_by_the_clock_and_stop_after_a_day() {
     let (mut s, mut clock, ann, _) = world();
     ann_takes(&mut s, &clock, ann);
     s.next_tx(ANN);
     let config = s.take_shared<Config>();
     let mut place = s.take_shared<Location>();
     let mut home = s.take_shared_by_id<Base>(ann);
-    base::start_training(&config, &mut home, 3, 5, &clock, s.ctx());
+    base::start_training(&config, &mut home, 16, 5, &clock, s.ctx());
     clock.increment_for_testing(60_000);
     base::collect(&mut home, &clock, s.ctx());
-    location::reinforce(&mut place, &mut home, vector[0, 0, 0, 5], &clock, s.ctx());
+    location::assign(&mut place, &mut home, 0, 5, &clock, s.ctx());
     assert!(location::pending(&place, &clock) <= 1);
     location::claim(&mut place, &mut home, &clock, s.ctx());
     let before = base::resource(&home, 3);
@@ -178,12 +178,12 @@ fun winning_a_held_place_kills_defenders_and_sends_the_rest_home() {
     let mut place = s.take_shared<Location>();
     let mut theirs = s.take_shared_by_id<Base>(ann);
     let mut home = s.take_shared_by_id<Base>(ben);
-    location::march(&mut place, &mut home, vector[25, 0, 0, 0], &clock, s.ctx());
-    location::settle_held_for_testing(&mut place, &mut home, &mut theirs, true, vector[5, 0, 0, 0], vector[6, 0, 0, 0], &clock, s.ctx());
+    location::march(&mut place, &mut home, vector[25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
+    location::settle_held_for_testing(&mut place, &mut home, &mut theirs, true, vector[5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], vector[6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
     assert!(location::holder(&place) == option::some(BEN));
-    assert!(location::garrison(&place) == vector[20, 0, 0, 0]);
-    assert!(base::troops_home(&theirs) == vector[22, 0, 0, 0]);
-    assert!(base::troops_home(&home) == vector[5, 0, 0, 0]);
+    assert!(location::garrison(&place) == vector[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(base::troops_home(&theirs) == vector[22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(base::troops_home(&home) == vector[5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     ts::return_shared(place);
     ts::return_shared(theirs);
     ts::return_shared(home);
@@ -198,11 +198,11 @@ fun losing_sends_the_attackers_back_and_the_holder_stays() {
     let mut place = s.take_shared<Location>();
     let mut theirs = s.take_shared_by_id<Base>(ann);
     let mut home = s.take_shared_by_id<Base>(ben);
-    location::march(&mut place, &mut home, vector[10, 0, 0, 0], &clock, s.ctx());
-    location::settle_held_for_testing(&mut place, &mut home, &mut theirs, false, vector[7, 0, 0, 0], vector[3, 0, 0, 0], &clock, s.ctx());
+    location::march(&mut place, &mut home, vector[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
+    location::settle_held_for_testing(&mut place, &mut home, &mut theirs, false, vector[7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], vector[3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
     assert!(location::holder(&place) == option::some(ANN));
-    assert!(location::garrison(&place) == vector[5, 0, 0, 0]);
-    assert!(base::troops_home(&home) == vector[23, 0, 0, 0]);
+    assert!(location::garrison(&place) == vector[5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(base::troops_home(&home) == vector[23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     ts::return_shared(place);
     ts::return_shared(theirs);
     ts::return_shared(home);
@@ -216,10 +216,10 @@ fun the_garrison_cannot_change_during_a_march() {
     s.next_tx(BEN);
     let mut place = s.take_shared<Location>();
     let mut home = s.take_shared_by_id<Base>(ben);
-    location::march(&mut place, &mut home, vector[10, 0, 0, 0], &clock, s.ctx());
+    location::march(&mut place, &mut home, vector[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
     s.next_tx(ANN);
     let mut holder = s.take_shared_by_id<Base>(ann);
-    location::reinforce(&mut place, &mut holder, vector[1, 0, 0, 0], &clock, s.ctx());
+    location::reinforce(&mut place, &mut holder, vector[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
     abort 99
 }
 
@@ -228,8 +228,8 @@ fun more_cannot_die_than_marched() {
     let (mut s, clock, ann, _) = world();
     let mut place = s.take_shared<Location>();
     let mut home = s.take_shared_by_id<Base>(ann);
-    location::march(&mut place, &mut home, vector[10, 0, 0, 0], &clock, s.ctx());
-    location::settle_unheld_for_testing(&mut place, &mut home, true, vector[11, 0, 0, 0], &clock, s.ctx());
+    location::march(&mut place, &mut home, vector[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
+    location::settle_unheld_for_testing(&mut place, &mut home, true, vector[11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
     abort 99
 }
 
@@ -238,11 +238,11 @@ fun an_abandoned_march_frees_the_place_and_costs_half() {
     let (mut s, mut clock, ann, _) = world();
     let mut place = s.take_shared<Location>();
     let mut home = s.take_shared_by_id<Base>(ann);
-    location::march(&mut place, &mut home, vector[10, 0, 0, 0], &clock, s.ctx());
+    location::march(&mut place, &mut home, vector[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
     clock.increment_for_testing(600_001);
     location::expire(&mut place, &mut home, &clock, s.ctx());
     assert!(!location::locked(&place));
-    assert!(base::troops_home(&home) == vector[25, 0, 0, 0]);
+    assert!(base::troops_home(&home) == vector[25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     ts::return_shared(place);
     ts::return_shared(home);
     done(s, clock);
@@ -263,8 +263,8 @@ fun a_clanmate_receives_troops() {
     s.next_tx(ANN);
     let mut anns = s.take_shared_by_id<Base>(ann);
     clan::send_troops(&c, &mut anns, &mut bens, 0, 30, s.ctx());
-    assert!(base::troops_home(&anns) == vector[0, 0, 0, 0]);
-    assert!(base::troops_home(&bens) == vector[60, 0, 0, 0]);
+    assert!(base::troops_home(&anns) == vector[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(base::troops_home(&bens) == vector[60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     ts::return_shared(c);
     ts::return_shared(anns);
     ts::return_shared(bens);
@@ -286,17 +286,17 @@ fun troops_do_not_leave_the_clan() {
 }
 
 #[test]
-fun late_cleaners_are_not_paid_for_earlier_time() {
+fun late_workers_are_not_paid_for_earlier_time() {
     let (mut s, mut clock, ann, _) = world();
     ann_takes(&mut s, &clock, ann);
     s.next_tx(ANN);
     let config = s.take_shared<Config>();
     let mut place = s.take_shared<Location>();
     let mut home = s.take_shared_by_id<Base>(ann);
-    base::start_training(&config, &mut home, 3, 5, &clock, s.ctx());
+    base::start_training(&config, &mut home, 16, 5, &clock, s.ctx());
     clock.increment_for_testing(20 * HOUR);
     base::collect(&mut home, &clock, s.ctx());
-    location::reinforce(&mut place, &mut home, vector[0, 0, 0, 5], &clock, s.ctx());
+    location::assign(&mut place, &mut home, 0, 5, &clock, s.ctx());
     assert!(location::pending(&place, &clock) == 0);
     // Claiming often loses nothing: the part of a unit is carried.
     let mut i = 0;
@@ -310,4 +310,117 @@ fun late_cleaners_are_not_paid_for_earlier_time() {
     ts::return_shared(place);
     ts::return_shared(home);
     done(s, clock);
+}
+
+
+fun staffed(s: &mut Scenario, clock: &mut Clock, ann: ID, gatherers: u64, specialists: u64) {
+    s.next_tx(ANN);
+    let mut config = s.take_shared<Config>();
+    let mut place = s.take_shared<Location>();
+    let mut home = s.take_shared_by_id<Base>(ann);
+    // Gold for the workers and upgrades, signed loot is not needed: the test sets the units cheap instead.
+    base::credit_for_testing(&mut home, 0, 5_000);
+    base::credit_for_testing(&mut home, 4, 500);
+    base::start_training(&config, &mut home, 16, gatherers, clock, s.ctx());
+    clock.increment_for_testing(gatherers * 12_000);
+    base::collect(&mut home, clock, s.ctx());
+    if (specialists > 0) {
+        base::start_training(&config, &mut home, 18, specialists, clock, s.ctx());
+        clock.increment_for_testing(specialists * 12_000);
+        base::collect(&mut home, clock, s.ctx());
+        location::assign(&mut place, &mut home, 2, specialists, clock, s.ctx());
+    };
+    location::assign(&mut place, &mut home, 0, gatherers, clock, s.ctx());
+    ts::return_shared(config);
+    ts::return_shared(place);
+    ts::return_shared(home);
+}
+
+#[test]
+fun a_better_machine_and_specialists_make_more() {
+    let (mut s, mut clock, ann, _) = world();
+    ann_takes(&mut s, &clock, ann);
+    staffed(&mut s, &mut clock, ann, 10, 25);
+    s.next_tx(ANN);
+    let mut place = s.take_shared<Location>();
+    let mut home = s.take_shared_by_id<Base>(ann);
+    // Quality 100 + 25 specialists * 2 = 150. Level 1: 10 workers * rate 10 * 1 hour * 150% = 150.
+    assert!(location::quality(&place) == 150);
+    location::claim(&mut place, &mut home, &clock, s.ctx());
+    let before = base::resource(&home, 3);
+    clock.increment_for_testing(HOUR);
+    location::claim(&mut place, &mut home, &clock, s.ctx());
+    assert!(base::resource(&home, 3) - before == 150);
+    // Level 3 pays 150% more: machine 200%.
+    location::upgrade(&mut place, &mut home, &clock, s.ctx());
+    location::upgrade(&mut place, &mut home, &clock, s.ctx());
+    assert!(location::level(&place) == 3);
+    let before = base::resource(&home, 3);
+    clock.increment_for_testing(HOUR);
+    location::claim(&mut place, &mut home, &clock, s.ctx());
+    assert!(base::resource(&home, 3) - before == 300);
+    ts::return_shared(place);
+    ts::return_shared(home);
+    done(s, clock);
+}
+
+#[test, expected_failure(abort_code = base::EPoor)]
+fun an_upgrade_needs_its_resources() {
+    let (mut s, clock, ann, _) = world();
+    ann_takes(&mut s, &clock, ann);
+    s.next_tx(ANN);
+    let mut place = s.take_shared<Location>();
+    let mut home = s.take_shared_by_id<Base>(ann);
+    // Level 1 to 2 costs 50 gold (there are 100) and 10 of resource 4 (there is none).
+    location::upgrade(&mut place, &mut home, &clock, s.ctx());
+    abort 99
+}
+
+#[test, expected_failure(abort_code = location::EFull)]
+fun a_place_only_holds_so_many_workers() {
+    let (mut s, mut clock, ann, _) = world();
+    ann_takes(&mut s, &clock, ann);
+    staffed(&mut s, &mut clock, ann, 101, 0);
+    abort 99
+}
+
+#[test]
+fun taking_a_place_sends_its_workers_home_and_breaks_the_machine() {
+    let (mut s, mut clock, ann, ben) = world();
+    ann_takes(&mut s, &clock, ann);
+    staffed(&mut s, &mut clock, ann, 10, 0);
+    s.next_tx(ANN);
+    let mut place = s.take_shared<Location>();
+    let mut home = s.take_shared_by_id<Base>(ann);
+    location::upgrade(&mut place, &mut home, &clock, s.ctx());
+    ts::return_shared(place);
+    ts::return_shared(home);
+    s.next_tx(BEN);
+    let mut place = s.take_shared<Location>();
+    let mut home = s.take_shared_by_id<Base>(ben);
+    let mut theirs = s.take_shared_by_id<Base>(ann);
+    location::march(&mut place, &mut home, vector[25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
+    location::settle_held_for_testing(&mut place, &mut home, &mut theirs, true, vector[5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], vector[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
+    assert!(location::level(&place) == 1);
+    assert!(location::staff(&place) == vector[0, 0, 0]);
+    assert!(location::holder(&place) == option::some(BEN));
+    ts::return_shared(place);
+    ts::return_shared(home);
+    ts::return_shared(theirs);
+    s.next_tx(ANN);
+    let theirs = s.take_shared_by_id<Base>(ann);
+    assert!(theirs.workers_home(0) == 10);
+    ts::return_shared(theirs);
+    done(s, clock);
+}
+
+#[test, expected_failure(abort_code = location::ENotWorker)]
+fun workers_have_three_roles() {
+    let (mut s, mut clock, ann, _) = world();
+    ann_takes(&mut s, &clock, ann);
+    s.next_tx(ANN);
+    let mut place = s.take_shared<Location>();
+    let mut home = s.take_shared_by_id<Base>(ann);
+    location::assign(&mut place, &mut home, 3, 1, &clock, s.ctx());
+    abort 99
 }

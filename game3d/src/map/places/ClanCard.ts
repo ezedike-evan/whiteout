@@ -1,12 +1,14 @@
 // The clan card: found a clan or join one with its code, invite players by name, send troops to a clanmate, leave.
 
+import { WARRIORS } from "../../sim/Siege";
 import { loadAccount } from "../../chain/config";
 import type { BaseState, ClanState } from "../../chain/territory";
 import { Room } from "../Room";
 
 const chain = () => import("../../chain/territory");
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const KINDS = ["archers", "melee", "brutes", "cleaners"];
+/** What a clanmate can be sent: every warrior kind (workers go to work, not to a friend). */
+const KINDS = WARRIORS.map((w) => w.name.toLowerCase());
 
 class Card extends Room {
   step(waiting: string, fn: () => Promise<void>) {
@@ -116,7 +118,7 @@ export class ClanCard {
       if (mates.length && this.base) {
         const have = this.base.troops;
         html += `<div class="row"><select id="cto" style="padding:7px;border-radius:12px;background:#0d1124;color:#f4f8ff;border:2px solid #bfd3f3;font:600 15px system-ui">${mates.map((m) => `<option value="${m.address}">${esc(m.name ?? m.address.slice(0, 10))}</option>`).join("")}</select>
-          <select id="ckind" style="padding:7px;border-radius:12px;background:#0d1124;color:#f4f8ff;border:2px solid #bfd3f3;font:600 15px system-ui">${KINDS.map((k, i) => `<option value="${i}">${k} (${have[i]})</option>`).join("")}</select>
+          <select id="ckind" style="padding:7px;border-radius:12px;background:#0d1124;color:#f4f8ff;border:2px solid #bfd3f3;font:600 15px system-ui">${KINDS.map((k, i) => `<option value="${i}">${k} (${have[i] ?? 0})</option>`).join("")}</select>
           ${input("ccount", "How many", "number")}${btn("send", "Send troops")}</div>`;
         actions.send = () =>
           this.doing("Sending. Check your device...", async (c) => {

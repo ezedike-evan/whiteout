@@ -34,7 +34,7 @@ import { credit, siege, territory, type TerritoryBody } from "./territory";
 type Env = Record<string, string | undefined>;
 type Network = "testnet" | "mainnet";
 export interface Deployment {
-  territory?: { packageId: string; configId: string; places: { waterfall: string; mine: string; forest: string } };
+  territory?: { packageId: string; configId: string; places: Record<string, string> };
   packageId: string;
   collectionId: string;
   recordsId: string;

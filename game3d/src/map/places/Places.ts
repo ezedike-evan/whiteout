@@ -4,8 +4,12 @@
 import * as THREE from "three";
 import { loadSiegeRun, clearSiegeRun, saveSiege } from "../../chain/siege";
 import type { BaseState, PlaceState } from "../../chain/territory";
-import { ACCOUNT_EVENT, loadAccount } from "../../chain/config";
-import { GUARDS, siegeSeed } from "../../sim/Siege";
+import { ACCOUNT_EVENT, DEPLOYMENT, loadAccount } from "../../chain/config";
+import { GUARDS, garrisonOf, siegeSeed, soldiersOf, WARRIORS } from "../../sim/Siege";
+import { ECON } from "../../sim/Economy";
+import { CATS, PLACES, RESOURCE, RESOURCE_NAMES, placeKey, upgradeResource, workerKind, type WorldPlace } from "../../world/catalogue";
+import { upgradeCost, WARRIOR_COST, WORKER_COST } from "../../world/costs";
+import { WorldMap } from "../../world/WorldMap";
 import type { Profile } from "../../sim/Economy";
 import { Room } from "../Room";
 import { ClanCard } from "./ClanCard";
@@ -17,7 +21,10 @@ const chain = () => import("../../chain/territory");
 const REACH = 28;
 /** A march may be fought for this long; the fight itself needs a little of it. */
 const REFRESH_MS = 20_000;
-const RESOURCES = ["gold", "cash", "gems", "water", "lumber", "sand"];
+const BY_KEY = new Map<string, WorldPlace>(PLACES.map((p) => [placeKey(p[0]), p]));
+/** Where a new traveller lands first. */
+export const FIRST_PLACE = placeKey("Erin-Ijesha Falls");
+const resName = (n: number) => RESOURCE_NAMES[n] ?? `resource ${n}`;
 
 const CSS = `
 .pl-sign { position:absolute; left:0; top:0; transform:translate(-50%,-100%); padding:8px 16px; border-radius:14px; background:rgba(13,17,36,.86); border:3px solid #ffd166; color:#f4f8ff; text-align:center; white-space:nowrap; pointer-events:none; font:400 18px/1.25 'Lilita One',system-ui; text-shadow:0 2px 0 #14182b; }
@@ -30,6 +37,9 @@ const CSS = `
 .pl-card button { padding:8px 14px; border-radius:12px; border:2px solid #ffd166; background:transparent; color:#ffd166; font:inherit; font-size:17px; cursor:pointer; }
 .pl-card button.main, .pl-card button:hover:not(:disabled) { background:#ffd166; color:#14182b; }
 .pl-card button:disabled { opacity:.45; cursor:default; }
+.pl-card select, .pl-card input { padding:7px 10px; border-radius:10px; border:2px solid #26305e; background:#0d1124; color:#f4f8ff; font:600 14px system-ui,sans-serif; }
+.pl-card input { width:74px; }
+.pl-card .tag { display:inline-block; padding:1px 9px; border-radius:9px; color:#14182b; font-size:14px; margin-right:6px; }
 .pl-card .msg { margin-top:8px; font:600 14px/1.4 system-ui,sans-serif; color:#ff9aa4; min-height:1.4em; }
 [hidden].pl-card, [hidden].pl-prompt, [hidden].pl-sign { display:none; }
 `;
@@ -44,6 +54,8 @@ export interface PlacesHost {
   halt(): void;
   /** Save the map and load the fight page. */
   fight(): void;
+  /** Put a place on the stage and drive the truck to its gate. */
+  travel(key: string): void;
 }
 
 class Card extends Room {
@@ -61,15 +73,23 @@ class Card extends Room {
   }
 }
 
+/** Place ids by key, as deployed. */
+const DEPLOYED_PLACES = (): Record<string, string> => DEPLOYMENT?.territory?.places ?? {};
+
 export class Places {
   readonly sites: Site[];
-  private readonly models = new Map<PlaceKey, { group: THREE.Group; held: boolean }>();
+  private model: { group: THREE.Group; id: string } | null = null;
   private readonly signs = new Map<PlaceKey, HTMLElement>();
   private readonly prompt = document.createElement("div");
   private readonly el = document.createElement("div");
   private readonly card = new Card(() => this.draw());
   readonly clan: ClanCard;
+  readonly world: WorldMap;
+  /** The place on the stage now, from the catalogue. */
+  private current: WorldPlace = BY_KEY.get(FIRST_PLACE)!;
   private states = new Map<PlaceKey, PlaceState>();
+  /** Who holds each place, for the pins and the minimap; read when the world map opens. */
+  holders: Record<string, string | null> = {};
   private base: BaseState | null = null;
   private near: Site | null = null;
   private at: Site | null = null;
@@ -88,7 +108,8 @@ export class Places {
     style.textContent = CSS;
     document.head.append(style);
     for (const s of this.sites) {
-      this.build(s, false);
+      this.apply(s);
+      this.build(s, false, 1);
       const sign = document.createElement("div");
       sign.className = "pl-sign";
       sign.hidden = true;
@@ -103,21 +124,57 @@ export class Places {
     this.el.hidden = true;
     host.ui.append(this.prompt, this.el);
     this.clan = new ClanCard(host.ui);
+    this.world = new WorldMap({
+      ui: host.ui,
+      halt: () => host.halt(),
+      standing: (k) => this.standing(k),
+      current: () => placeKey(this.current[0]),
+      travel: (k) => host.travel(k),
+      read: async (k) => (await chain()).readPlace(k),
+      holders: () => this.loadHolders(),
+      mine: () => loadAccount()?.address ?? null,
+    });
     window.addEventListener(ACCOUNT_EVENT, () => void this.refresh());
   }
 
-  private build(s: Site, held: boolean) {
-    const old = this.models.get(s.key);
-    if (old?.held === held) return;
-    old?.group.removeFromParent();
-    const group = placeModel(s.key, held);
+  /** The stage shows whichever place the player travelled to: its name, resource and kind. */
+  private apply(s: Site) {
+    s.key = placeKey(this.current[0]);
+    s.name = this.current[0];
+    s.resource = resName(RESOURCE[this.current[3]]);
+  }
+
+  /** Put another place on the stage. Returns the stage, so the map can drive the truck to its gate. */
+  travel(key: PlaceKey) {
+    const w = BY_KEY.get(key);
+    if (!w) return null;
+    this.current = w;
+    const s = this.sites[0];
+    this.apply(s);
+    const p = this.states.get(key);
+    this.build(s, !!p?.holder, p?.level ?? 1);
+    this.label(s);
+    this.version++;
+    void this.refresh();
+    return s;
+  }
+
+  get currentKey() {
+    return placeKey(this.current[0]);
+  }
+
+  private build(s: Site, held: boolean, level: number) {
+    const id = `${this.current[3]}:${held}:${level}`;
+    if (this.model?.id === id) return;
+    this.model?.group.removeFromParent();
+    const group = placeModel(this.current[3], held, level);
     // Stand on the lowest ground around, so no side hangs in the air.
     let low = this.land.heightAt(s.x, s.z);
     for (let k = 0; k < 8; k++) low = Math.min(low, this.land.heightAt(s.x + Math.cos((k / 8) * Math.PI * 2) * 8, s.z + Math.sin((k / 8) * Math.PI * 2) * 8));
     group.position.set(s.x, low - 0.1, s.z);
     group.rotation.y = s.yaw;
     this.host.scene.add(group);
-    this.models.set(s.key, { group, held });
+    this.model = { group, id };
   }
 
   /** Is this spot on or right beside a place? Keeps caves away. */
@@ -134,17 +191,25 @@ export class Places {
     }
   }
 
-  /** Who holds it, for the minimap: "mine", "held" or "free". */
+  /** Who holds it, for the pins and the minimap: "mine", "held" or "free". */
   standing(key: PlaceKey): "mine" | "held" | "free" {
-    const holder = this.states.get(key)?.holder;
+    const holder = key in this.holders ? this.holders[key] : this.states.get(key)?.holder;
     return !holder ? "free" : holder === loadAccount()?.address ? "mine" : "held";
   }
 
   get isOpen() {
-    return !this.el.hidden || this.clan.isOpen;
+    return !this.el.hidden || this.clan.isOpen || this.world.isOpen;
   }
   get canOpen() {
     return !!this.near && !this.isOpen;
+  }
+
+  private async loadHolders() {
+    const c = await chain();
+    if (!c.open()) return this.holders;
+    this.holders = await c.readHolders();
+    this.version++;
+    return this.holders;
   }
 
   async refresh() {
@@ -157,16 +222,18 @@ export class Places {
     const c = await chain();
     if (!c.open()) return;
     const a = loadAccount();
+    const key = this.currentKey;
     try {
-      const [places, base] = await Promise.all([Promise.all(this.sites.map((s) => c.readPlace(s.key))), a ? c.readBase(a.address) : null]);
+      const [p, base] = await Promise.all([c.readPlace(key), a ? c.readBase(a.address) : null]);
       this.base = base;
-      for (const p of places) {
-        const before = this.states.get(p.key);
-        if (before?.holder !== p.holder) this.version++;
-        this.states.set(p.key, p);
-      }
-      for (const s of this.sites) {
-        this.build(s, !!this.states.get(s.key)?.holder);
+      const before = this.states.get(key);
+      if (before?.holder !== p.holder) this.version++;
+      this.states.set(key, p);
+      this.holders[key] = p.holder;
+      // Only the place on the stage is still the one asked about.
+      if (key === this.currentKey) {
+        const s = this.sites[0];
+        this.build(s, !!p.holder, p.level);
         this.label(s);
       }
     } catch (e) {
@@ -185,20 +252,21 @@ export class Places {
   }
 
   private label(s: Site) {
-    const sign = this.signs.get(s.key)!;
+    const sign = this.signs.get(s.key) ?? [...this.signs.values()][0];
     const p = this.states.get(s.key);
-    if (!p) sign.innerHTML = `<b>${s.name}</b><small>${s.resource}</small>`;
-    else if (!p.holder) sign.innerHTML = `<b>Unclaimed</b><small>${s.name} · ${s.resource}</small>`;
-    else sign.innerHTML = `<b>${this.who(p)}</b><small>${s.name} · ${s.resource}</small><small>${this.insider(p) ? `${p.garrison[0] + p.garrison[1] + p.garrison[2]} fighters · ${p.garrison[3]} cleaners` : "troops unknown"}</small>`;
+    if (!sign) return;
+    if (!p) sign.innerHTML = `<b>${esc(s.name)}</b><small>${s.resource}</small>`;
+    else if (!p.holder) sign.innerHTML = `<b>Unclaimed</b><small>${esc(s.name)} · ${s.resource}</small>`;
+    else sign.innerHTML = `<b>${this.who(p)}</b><small>${esc(s.name)} · ${s.resource} · machine ${p.level}</small><small>${this.insider(p) ? `${p.garrison.reduce((a, b) => a + b, 0)} warriors · ${p.staff.reduce((a, b) => a + b, 0)} workers` : "troops unknown"}</small>`;
   }
 
-  /** Each frame: signs over the places, and the prompt at a gate. `show` is false under the base and in clean shots. */
+  /** Each frame: the sign over the place, and the prompt at its gate. `show` is false under the base and in clean shots. */
   frame(camera: THREE.PerspectiveCamera, truck: { x: number; z: number }, show: boolean) {
     const v = new THREE.Vector3();
     this.near = null;
     for (const s of this.sites) {
-      const sign = this.signs.get(s.key)!;
-      const model = this.models.get(s.key)!.group;
+      const sign = [...this.signs.values()][0];
+      const model = this.model!.group;
       const d = Math.hypot(s.x - truck.x, s.z - truck.z);
       model.visible = Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 520;
       if (d < REACH) this.near = s;
@@ -215,13 +283,15 @@ export class Places {
     this.prompt.hidden = !show || !this.canOpen;
     if (!this.prompt.hidden) this.prompt.textContent = `ENTER · ${this.near!.name}`;
     if (show && Date.now() - this.readAt > REFRESH_MS && !document.hidden) void this.refresh();
-    // A finished fight is waiting to be reported: show its place's card once, wherever the truck is.
+    // A finished fight is waiting to be reported: put its place on the stage and show its card once.
     const run = loadSiegeRun();
     if (show && run && !this.shownRun) {
       this.shownRun = true;
-      const s = this.sites.find((x) => this.states.get(x.key)?.id === run.place);
-      if (s) this.open(s);
-      else this.shownRun = false;
+      const key = Object.entries(DEPLOYED_PLACES()).find(([, id]) => id === run.place)?.[0];
+      if (key) {
+        this.host.travel(key);
+        this.open(this.sites[0]);
+      } else this.shownRun = false;
     }
   }
   private shownRun = false;
@@ -240,11 +310,17 @@ export class Places {
     this.el.hidden = true;
     this.at = null;
     this.clan.close();
+    this.world.close();
   }
 
   openClan() {
     this.host.halt();
     this.clan.open();
+  }
+
+  openWorld() {
+    this.host.halt();
+    this.world.open();
   }
 
   private account() {
@@ -262,22 +338,41 @@ export class Places {
     });
   }
 
+  /** The warriors at home as a force for a march or the wall: every kind, as many as the game's army limit allows. */
+  private force(troops: number[], most: number = ECON.maxSoldiers) {
+    const out = WARRIORS.map(() => 0);
+    let power = 0;
+    WARRIORS.forEach((w, k) => {
+      const take = Math.min(troops[k] ?? 0, Math.floor((most - power) / w.power));
+      if (take > 0) {
+        out[k] = take;
+        power += take * w.power;
+      }
+    });
+    return out;
+  }
+
   private draw() {
     const s = this.at;
     if (!s || this.el.hidden) return;
-    const p = this.states.get(s.key);
+    const w = this.current;
+    const info = CATS[w[3]];
+    const p = this.states.get(this.currentKey);
     const a = loadAccount();
     const off = this.card.disabled;
     const button = (cmd: string, label: string, main = false, disabled = false) => `<button data-cmd="${cmd}" class="${main ? "main" : ""}" ${disabled ? "disabled" : off}>${label}</button>`;
-    let html = `<h2>${s.name}</h2>`;
+    const res = resName(RESOURCE[w[3]]);
+    let html = `<h2>${esc(w[0])}</h2><p><span class="tag" style="background:${info.color}">${info.label}</span>${esc(w[4])}. ${esc(w[5])}.</p>`;
     const actions: Record<string, () => void> = { close: () => this.close() };
 
     if (!p) html += `<p>Asking the chain who holds it...</p>`;
     else {
-      const total = (g: number[]) => g[0] + g[1] + g[2];
+      const sum = (g: number[]) => g.reduce((x, y) => x + y, 0);
+      const named = (g: number[]) => g.map((n, k) => (n ? `${n} ${WARRIORS[k].name.toLowerCase()}` : "")).filter(Boolean).join(", ") || "none";
+      const crew = (st: number[]) => st.map((n, r) => `${n} ${info.workers[r].toLowerCase()}`).join(", ");
       html += p.holder
-        ? `<p>Held by <b>${this.who(p)}</b>. ${this.insider(p) ? `${total(p.garrison)} fighters on the walls, ${p.garrison[3]} cleaners gathering ${s.resource}.` : "Nobody outside their clan knows what is inside."}</p>`
-        : `<p>Nobody holds it. Wild guards do. Take it and your cleaners gather ${s.resource} here.</p>`;
+        ? `<p>Held by <b>${this.who(p)}</b>. Machine level ${p.level} (${info.machine.split(", ")[Math.min(2, p.level - 1)] ?? "machine"}), quality ${p.quality}%. ${this.insider(p) ? `On the walls: ${named(p.garrison)}. At work: ${crew(p.staff)}. ${p.pending} ${res} ready.` : "Nobody outside their clan knows what is inside."}</p>`
+        : `<p>Nobody holds it. Wild guards do. Take it with warriors, then bring workers: ${info.workers.join(", ")}. Quality starts at ${p.quality}%.</p>`;
       const run = loadSiegeRun();
       const mine = !!a && p.holder === a.address;
       const b = this.base;
@@ -286,8 +381,10 @@ export class Places {
         html += `<p>You need a base on chain first. It comes with 30 archers and 100 gold.</p><div class="row">${button("create", "Set up my base", true)}</div>`;
         actions.create = () => this.doing("Setting up your base. Check your device...", (c) => c.act(a, "create", { name: "" }));
       } else {
-        const [archers, , , cleaners] = b.troops;
-        html += `<p>At home: ${archers} archers, ${cleaners} cleaners · ${b.resources.map((n, i) => (n || i === 0 ? `${n} ${RESOURCES[i]}` : "")).filter(Boolean).join(", ")}</p>`;
+        const home = b.troops;
+        const workersHome = [0, 1, 2].map((r) => b.workers[workerKind(w[3], r)] ?? 0);
+        const money = Object.entries(b.resources).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${resName(Number(k))}`).join(", ") || "nothing";
+        html += `<p>At home: ${named(home)}${workersHome.some(Boolean) ? ` · workers: ${crew(workersHome)}` : ""} · ${money}</p>`;
         const march = p.march;
         const ours = march?.attacker === a.address;
         if (run?.place === p.id && ours) {
@@ -298,26 +395,39 @@ export class Places {
               clearSiegeRun();
             });
         } else if (march && ours && Date.now() < march.expiresAt) {
-          html += `<p>Your ${march.force[0]} archers are at the gate.</p><div class="row">${button("fight", "Fight", true)}</div>`;
+          html += `<p>Your warriors (${named(march.force)}) are at the gate.</p><div class="row">${button("fight", "Fight", true)}</div>`;
           actions.fight = () => void this.card.step("Forming up...", () => this.startFight(p));
         } else if (march && Date.now() > march.expiresAt && ours) {
           html += `<p>That march ran out of time. Half are lost; bring the rest home.</p><div class="row">${button("expire", "Bring them home", true)}</div>`;
           actions.expire = () => this.doing("Calling them back. Check your device...", (c) => c.act(a, "expire", { place: p.id }));
         } else if (march) html += `<p>It is under attack right now. Try again in a few minutes.</p>`;
         else if (mine) {
-          html += `<div class="row">${button("work", `Send ${cleaners} cleaners to work`, true, !cleaners)}${button("guard", "Send 10 archers", false, archers < 10)}${button("claim", `Claim ${s.resource}`)}${button("home", "Bring everyone home")}</div>`;
-          actions.work = () => this.doing("Sending them. Check your device...", (c) => c.act(a, "reinforce", { place: p.id, force: [0, 0, 0, cleaners] }));
-          actions.guard = () => this.doing("Sending them. Check your device...", (c) => c.act(a, "reinforce", { place: p.id, force: [10, 0, 0, 0] }));
+          const room = () => Math.max(0, 100 * p.level - sum(p.staff));
+          html += `<div class="row">${button("claim", `Claim ${p.pending} ${res}`, true)}${button("guard", "Send 10 archers", false, (home[0] ?? 0) < 10)}${button("guardall", "Send all my warriors", false, !sum(home))}${button("home", "Bring warriors and workers home")}</div>`;
           actions.claim = () => this.doing("Collecting. Check your device...", (c) => c.act(a, "claim", { place: p.id }));
+          actions.guard = () => this.doing("Sending them. Check your device...", (c) => c.act(a, "reinforce", { place: p.id, force: WARRIORS.map((_, k) => (k === 0 ? 10 : 0)) }));
+          actions.guardall = () => this.doing("Sending them. Check your device...", (c) => c.act(a, "reinforce", { place: p.id, force: this.force(home, 1e9) }));
           actions.home = () => this.doing("Coming home. Check your device...", (c) => c.act(a, "withdraw", { place: p.id, force: p.garrison }));
+          html += `<p>Workers (they never fight; the warriors guard them):</p><div class="row">`;
+          [0, 1, 2].forEach((r) => {
+            const n = Math.min(workersHome[r], room());
+            html += button(`send${r}`, `Send ${n} ${info.workers[r].toLowerCase()}`, false, !n) + button(`recall${r}`, `Recall ${p.staff[r]} ${info.workers[r].toLowerCase()}`, false, !p.staff[r]);
+            actions[`send${r}`] = () => this.doing("Sending them. Check your device...", (c) => c.act(a, "assign", { place: p.id, role: r, count: n }));
+            actions[`recall${r}`] = () => this.doing("Calling them back. Check your device...", (c) => c.act(a, "recall", { place: p.id, role: r, count: p.staff[r] }));
+          });
+          const cost = upgradeCost(p.level);
+          const other = upgradeResource(w[3]);
+          const can = p.level < 5 && (b.resources[0] ?? 0) >= cost.gold && (b.resources[other] ?? 0) >= cost.other;
+          html += `</div><div class="row">${button("upgrade", p.level < 5 ? `Upgrade the machine to ${p.level + 1} · ${cost.gold} gold, ${cost.other} ${resName(other)}` : "Machine at its best", false, !can)}</div>`;
+          actions.upgrade = () => this.doing("Building. Check your device...", (c) => c.act(a, "upgrade", { place: p.id }));
         } else {
-          const force = Math.min(200, archers);
+          const force = this.force(home);
           const sameClan = !!p.holderClan && p.holderClan === b.clan;
-          html += sameClan ? `<p>Your own clan holds it.</p>` : `<div class="row">${button("march", `March ${force} archers on it`, true, !force)}</div>`;
+          html += sameClan ? `<p>Your own clan holds it.</p>` : `<div class="row">${button("march", `March ${sum(force)} warriors on it`, true, !sum(force))}</div>`;
           actions.march = () =>
             this.doing("Marching. Check your device, then the fight opens...", async (c) => {
-              await c.act(a, "march", { place: p.id, force: [force, 0, 0, 0] });
-              await this.startFight(await c.readPlace(s.key));
+              await c.act(a, "march", { place: p.id, force });
+              await this.startFight(await c.readPlace(this.currentKey));
             });
         }
         const t = b.training;
@@ -326,9 +436,9 @@ export class Places {
           html += `<div class="row">${button("collect", left > 0 ? `Training ${t.count} · ${left}s` : `Collect ${t.count} trained`, false, left > 0)}</div>`;
           actions.collect = () => this.doing("Collecting. Check your device...", (c) => c.act(a, "collect"));
         } else {
-          html += `<div class="row">${button("archers", "Train 10 archers · 60 gold", false, b.resources[0] < 60)}${button("cleaners", "Train 2 cleaners · 10 gold", false, b.resources[0] < 10)}</div>`;
-          actions.archers = () => this.doing("Training. Check your device...", (c) => c.act(a, "train", { kind: 0, count: 10 }));
-          actions.cleaners = () => this.doing("Training. Check your device...", (c) => c.act(a, "train", { kind: 3, count: 2 }));
+          const options = [...WARRIORS.map((x, k) => [k, x.name] as const), ...info.workers.map((x, r) => [workerKind(w[3], r), `${x} (worker)`] as const)];
+          html += `<div class="row"><select id="tkind">${options.map(([k, n]) => `<option value="${k}" ${this.pick === k ? "selected" : ""}>${n}</option>`).join("")}</select><input id="tcount" type="number" min="1" max="1000" value="${this.count}">${button("train", this.trainLabel())}</div>`;
+          actions.train = () => this.doing("Training. Check your device...", (c) => c.act(a, "train", { kind: this.pick, count: this.count }));
         }
       }
     }
@@ -336,21 +446,38 @@ export class Places {
     this.el.innerHTML = html;
     this.el.onkeydown = (e) => e.stopPropagation();
     for (const [cmd, fn] of Object.entries(actions)) this.el.querySelector(`[data-cmd="${cmd}"]`)?.addEventListener("click", fn);
+    const kind = this.el.querySelector<HTMLSelectElement>("#tkind");
+    const count = this.el.querySelector<HTMLInputElement>("#tcount");
+    const relabel = () => {
+      this.pick = Number(kind!.value);
+      this.count = Math.max(1, Math.min(1000, Number(count!.value) | 0));
+      this.el.querySelector('[data-cmd="train"]')!.textContent = this.trainLabel();
+    };
+    kind?.addEventListener("change", relabel);
+    count?.addEventListener("input", relabel);
+  }
+  private pick = 0;
+  private count = 10;
+
+  private trainLabel() {
+    const [gold, cash, secs] = this.pick < WARRIORS.length ? WARRIOR_COST[this.pick] : WORKER_COST;
+    return `Train · ${gold * this.count} gold${cash ? `, ${cash * this.count} cash` : ""} · ${secs * this.count}s`;
   }
 
   /** Leave the fight page what it needs: the same dice and the same defenders the server will use. */
   private async startFight(p: PlaceState) {
     this.account();
     if (!p.march) throw new Error("that march is over.");
-    const garrison = p.holder ? p.garrison.slice(0, 3) : GUARDS;
+    const garrison = p.holder ? garrisonOf(p.garrison) : GUARDS;
+    const soldiers = soldiersOf(p.march.force);
     if (garrison.every((n) => n === 0)) {
       // Nobody left to fight: the walk in only needs reporting.
       const c = await chain();
-      await c.report(this.account(), { place: p.id, run: { rules: 3, setup: { seed: 0, tier: 3, soldiers: p.march.force[0], level: 1, power: null, garrison: GUARDS }, inputs: "" } });
+      await c.report(this.account(), { place: p.id, run: { rules: 3, setup: { seed: 0, tier: 3, soldiers, level: 1, power: null, garrison: GUARDS }, inputs: "" } });
       return;
     }
     const commander = this.host.profile().commander;
-    saveSiege({ place: p.id, setup: { seed: await siegeSeed(p.id, p.marches), tier: 3, soldiers: p.march.force[0], level: 1, power: commander?.power ?? null, mood: 0, garrison } });
+    saveSiege({ place: p.id, setup: { seed: await siegeSeed(p.id, p.marches), tier: 3, soldiers, level: 1, power: commander?.power ?? null, mood: 0, garrison } });
     this.shownRun = false;
     this.host.fight();
   }

@@ -5,13 +5,25 @@
 import * as THREE from "three";
 import { G, staticMesh, type StaticPart, type V3 } from "../../render/toon";
 import { banner, box, C, cap, glow, lantern, prism } from "../base/parts";
-import type { PlaceKey } from "./sites";
+import { type Kind } from "../../world/catalogue";
+import { LOOKS, type Hands } from "./PlaceLooks";
+
+/** Which look each kind of place takes. The first three are drawn here; the rest in PlaceLooks. */
+const LOOK: Record<Kind, string> = {
+  water: "waterfall", ice: "waterfall", metal: "mine", gem: "mine", coal: "mine", forest: "forest",
+  sea: "sea", oil: "oil", desert: "desert", farm: "farm", energy: "energy", port: "port", clean: "clean", plant: "plant",
+};
+/** The ore in the cart at a mine: gold, crystals, coal. */
+const ORE: Partial<Record<Kind, number>> = { metal: 0xffd166, gem: 0xb866f0, coal: 0x232a4a };
 
 const WATER = 0x5aa9e6, ICE = 0xbfe6ff, PINE = 0x2f5d62, PINE_DK = 0x24484f, TEAM = 0xd9554b;
 /** The wall: half its width, where its front and back run, and half the gate. */
 const W = 7.6, FRONT = 3.2, BACK = -7.4, GATE = 1.5;
 
-export function placeModel(key: PlaceKey, held: boolean): THREE.Group {
+/** `level` is the machine, 1 to 5: each level adds more works. */
+export function placeModel(kind: Kind, held: boolean, level = 1): THREE.Group {
+  const key = LOOK[kind];
+  const ore = ORE[kind] ?? C.gold;
   const parts: StaticPart[] = [];
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -36,8 +48,11 @@ export function placeModel(key: PlaceKey, held: boolean): THREE.Group {
     if (bow) parts.push({ geo: G.torus(0.34, 0.04, 4, 10, Math.PI), color: C.wood, pos: [x + 0.34, y + 0.65, z], rot: [0, 0, -Math.PI / 2] });
   };
 
+  const hands: Hands = { parts, rnd, rock };
+  const extra = LOOKS[key];
   // The thing itself, tall enough to spot from the road.
-  if (key === "waterfall") {
+  if (extra) extra.thing(hands);
+  else if (key === "waterfall") {
     for (let i = -3; i <= 3; i++) {
       const h = (6.2 - Math.abs(i) * 0.7) * 1.35;
       rock(i * 1.7, h * 0.4, -5 - Math.abs(i) * 0.3, 1.7, h / 3, i % 2 ? C.stoneDk : C.stone);
@@ -60,13 +75,14 @@ export function placeModel(key: PlaceKey, held: boolean): THREE.Group {
     for (const s of [-0.45, 0.45]) parts.push(box(0.1, 0.08, 4.6, C.iron, [s, 0.08, -0.7], undefined, false));
     for (let i = 0; i < 8; i++) parts.push(box(1.3, 0.06, 0.2, C.woodDk, [0, 0.03, -2.8 + i * 0.6], undefined, false));
     parts.push(...lantern(-1.5, 2.3, -2.4), ...lantern(1.5, 2.3, -2.4), glow(0.3, 0.3, 0.1, [0, 1.4, -2.85], C.ember));
-  } else {
+  } else if (key === "forest") {
     for (let i = 0; i < 26; i++) pine(-7 + (i % 9) * 1.75 + rnd(), -7 + Math.floor(i / 9) * 1.7 + rnd() * 0.6, (3.6 + rnd() * 2.6) * 1.15);
     pine(-0.2, -4.2, 10.4);
   }
 
   // The works.
-  if (key === "waterfall") {
+  if (extra) extra.works(hands);
+  else if (key === "waterfall") {
     parts.push({ geo: G.torus(1.7, 0.16, 6, 18), color: C.plank, pos: [3, 1.8, -2.4] }, { geo: G.cyl(0.2, 0.2, 0.8, 8), color: C.iron, pos: [3, 1.8, -2.4], rot: [Math.PI / 2, 0, 0] });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
@@ -77,20 +93,26 @@ export function placeModel(key: PlaceKey, held: boolean): THREE.Group {
     for (const s of [-1, 1]) parts.push(box(0.26, 4.6, 0.26, C.plank, [3.4 + s * 0.9, 2.2, -1.6], [0, 0, s * 0.2]));
     parts.push(box(1.6, 0.26, 0.4, C.plankDk, [3.4, 4.4, -1.6]), { geo: G.torus(0.5, 0.1, 5, 14), color: C.iron, pos: [3.4, 4.9, -1.6] }, box(0.06, 3, 0.06, C.ink, [3.4, 2.9, -1.6], undefined, false), box(0.8, 0.6, 0.8, C.plankDk, [3.4, 1.2, -1.6]));
     parts.push(box(1.1, 0.7, 1.3, C.iron, [0, 0.62, 0.3]));
-    for (let i = 0; i < 6; i++) parts.push({ geo: G.octa(0.26), color: C.gold, pos: [-0.3 + rnd() * 0.6, 1.02 + rnd() * 0.2, rnd() * 0.6], flat: true });
-  } else {
+    for (let i = 0; i < 6; i++) parts.push({ geo: G.octa(0.26), color: ore, pos: [-0.3 + rnd() * 0.6, 1.02 + rnd() * 0.2, rnd() * 0.6], flat: true });
+  } else if (key === "forest") {
     parts.push(box(2.6, 1.6, 2, C.plankDk, [3.6, 0.8, -1.4]), { geo: prism(3, 2.4, 1), color: C.roof, pos: [3.6, 1.6, -1.4], flat: true }, { geo: prism(2.9, 2.2, 1), color: C.snow, pos: [3.6, 1.8, -1.4], flat: true, outline: false });
     parts.push({ geo: G.cyl(0.55, 0.55, 0.08, 16), color: C.stoneLt, pos: [1.9, 1.1, -0.4], rot: [Math.PI / 2, 0, 0] });
     log(1.9, 0.75, 0.1, 2.6, 0.24);
     for (let i = 0; i < 4; i++) parts.push({ geo: G.cyl(0.34, 0.42, 0.45, 8), color: C.plankDk, pos: [-4.5 + i * 0.9, 0.22, -0.6 + rnd() * 1.5] });
   }
   parts.push(...lantern(2.6, 1.1, 2.2));
+  // A better machine shows: a pylon with a lit cap for each level above the first, growing taller along the back.
+  for (let l = 2; l <= level; l++) {
+    const x = -6.2 + (l - 2) * 1.3, h = 2.4 + l * 0.8;
+    parts.push(box(0.3, h, 0.3, C.iron, [x, h / 2, -6.6]), box(0.9, 0.2, 0.5, C.plankDk, [x, h, -6.6]), glow(0.3, 0.3, 0.3, [x, h + 0.35, -6.6], C.gold));
+  }
 
   if (held) {
     // What has been gathered, and the people gathering it.
     const sx = -3.4, sz = 1.4;
-    if (key === "waterfall") for (let i = 0; i < 6; i++) parts.push({ geo: G.cyl(0.36, 0.36, 0.85, 10), color: C.plankLt, pos: [sx + (i % 3) * 0.8, 0.45 + Math.floor(i / 3) * 0.86, sz] }, { geo: G.cyl(0.38, 0.38, 0.1, 10), color: C.iron, pos: [sx + (i % 3) * 0.8, 0.45 + Math.floor(i / 3) * 0.86, sz] });
-    else if (key === "mine") for (let i = 0; i < 6; i++) parts.push(box(0.7, 0.6, 0.7, C.plank, [sx + (i % 3) * 0.8, 0.3 + Math.floor(i / 3) * 0.62, sz]), { geo: G.octa(0.22), color: C.gold, pos: [sx + (i % 3) * 0.8, 0.7 + Math.floor(i / 3) * 0.62, sz], flat: true });
+    if (extra) extra.goods(hands, sx, sz);
+    else if (key === "waterfall") for (let i = 0; i < 6; i++) parts.push({ geo: G.cyl(0.36, 0.36, 0.85, 10), color: C.plankLt, pos: [sx + (i % 3) * 0.8, 0.45 + Math.floor(i / 3) * 0.86, sz] }, { geo: G.cyl(0.38, 0.38, 0.1, 10), color: C.iron, pos: [sx + (i % 3) * 0.8, 0.45 + Math.floor(i / 3) * 0.86, sz] });
+    else if (key === "mine") for (let i = 0; i < 6; i++) parts.push(box(0.7, 0.6, 0.7, C.plank, [sx + (i % 3) * 0.8, 0.3 + Math.floor(i / 3) * 0.62, sz]), { geo: G.octa(0.22), color: ore, pos: [sx + (i % 3) * 0.8, 0.7 + Math.floor(i / 3) * 0.62, sz], flat: true });
     else for (let i = 0; i < 9; i++) log(sx + 1, 0.26 + Math.floor(i / 4) * 0.46, sz - 0.8 + (i % 4) * 0.5 + Math.floor(i / 4) * 0.22, 2.4, 0.24);
     for (const [x, z] of [[-0.9, 1.6], [1.3, 1.1], [-2, -0.3]]) person(x, z, 0, C.straw);
 

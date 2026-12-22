@@ -1,8 +1,10 @@
-// Where the three named places stand. Worked out from the land itself (same seed, same spots), before the caves are
+// Where the named place stands: one stage on the map, which shows whichever of the world's places you travelled to. Worked out from the land itself (same seed, same spots), before the caves are
 // raised, so neither sits on the other.
 
-export type PlaceKey = "waterfall" | "mine" | "forest";
+/** A place's key on the server and in deployments.json: its name as a word (src/world/catalogue.ts `placeKey`). */
+export type PlaceKey = string;
 
+/** The one spot on the map where whichever place the player has travelled to stands. */
 export interface Site {
   key: PlaceKey;
   name: string;
@@ -25,11 +27,8 @@ export interface SiteLand {
 export const SITE_RADIUS = 14;
 export const SITE_KEEP_OUT = 45;
 
-const WANTED: [PlaceKey, string, string, number, number][] = [
-  ["waterfall", "East Waterfall", "water", 210, -170],
-  ["mine", "Old Mine", "gold", -230, -130],
-  ["forest", "North Forest", "lumber", 30, -330],
-];
+/** Where the stage is wanted: not far from the start, so the first journey is short. */
+const WANTED: [PlaceKey, string, string, number, number][] = [["stage", "The world", "", 150, -170]];
 
 /** How far from level and clear a spot is: 0 is good, Infinity unusable. */
 function roughness(land: SiteLand, x: number, z: number, scratch: number[]) {

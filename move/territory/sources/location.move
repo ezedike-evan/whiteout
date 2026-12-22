@@ -1,5 +1,5 @@
-/// The named places. Whoever holds one keeps a garrison there, and cleaners there gather its resource by the chain's
-/// clock. To take one, a player marches on it: the march locks the place, the player fights (the game plays the
+/// The named places. Whoever holds one keeps a garrison there, and workers there gather its resource by the chain's
+/// clock, faster with a better machine and a cleaner place. To take one, a player marches on it: the march locks the place, the player fights (the game plays the
 /// garrison), and the server signs who won and who died. One march at a time, so a garrison cannot change mid-fight.
 module whiteout_territory::location;
 
@@ -16,6 +16,12 @@ const MAX_ACCRUAL_MS: u64 = 86_400_000;
 /// A march not reported in this time can be ended by anyone, and this share of it (percent) is lost.
 const MARCH_MS: u64 = 600_000;
 const ABANDON_LOSS: u64 = 50;
+const MAX_LEVEL: u64 = 5;
+/// Workers a place can hold, per machine level.
+const WORKERS_PER_LEVEL: u64 = 100;
+/// Quality is a percent. Each specialist (role 2) adds this many points, up to the cap.
+const SPECIALIST_POINTS: u64 = 2;
+const MAX_QUALITY: u64 = 200;
 
 const ELocked: u64 = 0;
 const ENotHolder: u64 = 1;
@@ -28,12 +34,24 @@ const EMarchRunning: u64 = 7;
 const EWrongBase: u64 = 8;
 const EBadLosses: u64 = 9;
 const ESameClan: u64 = 10;
+const ENotWorker: u64 = 11;
+const EFull: u64 = 12;
+const EMaxLevel: u64 = 13;
+const EBadKind: u64 = 14;
 
 public struct Location has key {
     id: UID,
     name: String,
     resource: u8,
-    /// Gathered by each cleaner in an hour.
+    /// What kind of place this is (0 to 13). It decides which workers it takes.
+    kind: u8,
+    /// The machine: 1 to 5. Output is 100% at level 1 and 50 points more at each level.
+    level: u64,
+    /// Quality in percent before specialists. A place that needs cleaning starts low.
+    quality: u64,
+    /// A second thing an upgrade costs, besides gold: usually something from another kind of place.
+    upgrade_resource: u8,
+    /// Gathered by each worker in an hour.
     rate: u64,
     holder: Option<address>,
     captured_at: u64,
@@ -69,11 +87,25 @@ public struct Fought has copy, drop {
     defender_losses: vector<u64>,
 }
 
-public fun create(_: &AdminCap, name: String, resource: u8, rate: u64, ctx: &mut TxContext) {
+public fun create(
+    _: &AdminCap,
+    name: String,
+    resource: u8,
+    kind: u8,
+    quality: u64,
+    upgrade_resource: u8,
+    rate: u64,
+    ctx: &mut TxContext,
+) {
+    assert!(kind < troops::place_kinds(), EBadKind);
     transfer::share_object(Location {
         id: object::new(ctx),
         name,
         resource,
+        kind,
+        level: 1,
+        quality,
+        upgrade_resource,
         rate,
         holder: option::none(),
         captured_at: 0,
@@ -100,7 +132,38 @@ public fun withdraw(place: &mut Location, home: &mut Base, force: vector<u64>, c
         troops::remove(&mut place.id, k as u8, force[k]);
         troops::add(base::uid_mut(home), k as u8, force[k], ctx);
     });
-    if (troops::all(&place.id).all!(|n| *n == 0)) place.holder = option::none();
+    release_if_empty(place, home, ctx);
+}
+
+/// Put workers to work at a place you hold. `role` is 0 to 2: the place's three kinds of worker.
+public fun assign(place: &mut Location, home: &mut Base, role: u8, count: u64, clock: &Clock, ctx: &mut TxContext) {
+    assert_holder(place, home, ctx);
+    assert!(role < 3, ENotWorker);
+    claim_into(place, home, clock);
+    assert!(workers(place) + count <= capacity(place), EFull);
+    let kind = troops::worker(place.kind, role);
+    troops::remove(base::uid_mut(home), kind, count);
+    troops::add(&mut place.id, kind, count, ctx);
+}
+
+/// Bring workers home from a place you hold.
+public fun recall(place: &mut Location, home: &mut Base, role: u8, count: u64, clock: &Clock, ctx: &mut TxContext) {
+    assert_holder(place, home, ctx);
+    assert!(role < 3, ENotWorker);
+    claim_into(place, home, clock);
+    let kind = troops::worker(place.kind, role);
+    troops::remove(&mut place.id, kind, count);
+    troops::add(base::uid_mut(home), kind, count, ctx);
+}
+
+/// Better machine: more output and room for more workers. Costs gold and one other resource, more each level.
+public fun upgrade(place: &mut Location, home: &mut Base, clock: &Clock, ctx: &TxContext) {
+    assert_holder(place, home, ctx);
+    assert!(place.level < MAX_LEVEL, EMaxLevel);
+    claim_into(place, home, clock);
+    base::spend_resource(home, 0, 50 * place.level * place.level);
+    base::spend_resource(home, place.upgrade_resource, 10 * place.level * place.level);
+    place.level = place.level + 1;
 }
 
 public fun claim(place: &mut Location, home: &mut Base, clock: &Clock, ctx: &TxContext) {
@@ -109,14 +172,13 @@ public fun claim(place: &mut Location, home: &mut Base, clock: &Clock, ctx: &TxC
     claim_into(place, home, clock);
 }
 
-/// Send fighters at a place you do not hold. `force` is archers, melee, brutes, cleaners (cleaners stay home).
+/// Send warriors at a place you do not hold. `force` has one count per warrior kind; workers never march.
 public fun march(place: &mut Location, home: &mut Base, force: vector<u64>, clock: &Clock, ctx: &TxContext) {
     base::assert_owner(home, ctx);
     let attacker = base::owner(home);
     assert!(place.march.is_none(), ELocked);
     assert!(!place.holder.contains(&attacker), EOwnPlace);
-    let cleaner = troops::cleaner() as u64;
-    assert!(force.length() == troops::kinds() as u64 && force[cleaner] == 0 && !force.all!(|n| *n == 0), EBadForce);
+    assert!(force.length() == troops::kinds() as u64 && !force.all!(|n| *n == 0), EBadForce);
     force.length().do!(|k| troops::remove(base::uid_mut(home), k as u8, force[k]));
     place.marches = place.marches + 1;
     place.march = option::some(March { attacker, force, expires_at: clock.timestamp_ms() + MARCH_MS });
@@ -189,10 +251,12 @@ fun apply_held(
         let left = troops::all(&place.id);
         left.length().do!(|k| troops::remove(&mut place.id, k as u8, left[k]));
         send_home(theirs, &left, ctx);
+        evict_workers(place, theirs, ctx);
+        place.level = if (place.level > 1) place.level - 1 else 1;
         occupy(place, home, &survivors, clock, ctx);
     } else {
         send_home(home, &survivors, ctx);
-        if (troops::all(&place.id).all!(|n| *n == 0)) place.holder = option::none();
+        release_if_empty(place, theirs, ctx);
     };
     event::emit(Fought { location: object::id(place), attacker: base::owner(home), defender: option::some(defender), won, attacker_losses, defender_losses });
 }
@@ -250,6 +314,23 @@ fun occupy(place: &mut Location, home: &Base, survivors: &vector<u64>, clock: &C
     place.stored = 0;
 }
 
+/// Everyone at the place gives it up when no warrior is left to guard them: the workers walk home.
+fun release_if_empty(place: &mut Location, holder_base: &mut Base, ctx: &mut TxContext) {
+    if (troops::all(&place.id).all!(|n| *n == 0)) {
+        evict_workers(place, holder_base, ctx);
+        place.holder = option::none();
+    };
+}
+
+fun evict_workers(place: &mut Location, home: &mut Base, ctx: &mut TxContext) {
+    3u8.do!(|role| {
+        let kind = troops::worker(place.kind, role);
+        let n = troops::count(&place.id, kind);
+        troops::remove(&mut place.id, kind, n);
+        troops::add(base::uid_mut(home), kind, n, ctx);
+    });
+}
+
 fun send_home(home: &mut Base, force: &vector<u64>, ctx: &mut TxContext) {
     force.length().do!(|k| troops::add(base::uid_mut(home), k as u8, force[k], ctx));
 }
@@ -280,8 +361,20 @@ fun claim_into(place: &mut Location, home: &mut Base, clock: &Clock) {
 fun gathered(place: &Location, clock: &Clock): u64 {
     if (place.holder.is_none()) return 0;
     let elapsed = (clock.timestamp_ms() - place.claimed_at).min(MAX_ACCRUAL_MS);
-    place.stored + place.rate * troops::count(&place.id, troops::cleaner()) * elapsed
+    // Roles 0 and 1 gather; role 2 are specialists who raise the quality instead.
+    let hands = troops::count(&place.id, troops::worker(place.kind, 0)) + troops::count(&place.id, troops::worker(place.kind, 1));
+    let specialists = troops::count(&place.id, troops::worker(place.kind, 2));
+    let quality = (place.quality + specialists * SPECIALIST_POINTS).min(MAX_QUALITY);
+    let machine = 100 + 50 * (place.level - 1);
+    let made = (place.rate as u128) * (hands as u128) * (elapsed as u128) * (machine as u128) * (quality as u128) / 10_000;
+    place.stored + (made as u64)
 }
+
+fun workers(place: &Location): u64 {
+    troops::count(&place.id, troops::worker(place.kind, 0)) + troops::count(&place.id, troops::worker(place.kind, 1)) + troops::count(&place.id, troops::worker(place.kind, 2))
+}
+
+fun capacity(place: &Location): u64 { WORKERS_PER_LEVEL * place.level }
 
 /// Gathered and not yet claimed.
 public fun pending(place: &Location, clock: &Clock): u64 { gathered(place, clock) / HOUR_MS }
@@ -291,6 +384,21 @@ public fun holder(place: &Location): Option<address> { place.holder }
 public fun garrison(place: &Location): vector<u64> { troops::all(&place.id) }
 
 public fun marches(place: &Location): u64 { place.marches }
+
+public fun level(place: &Location): u64 { place.level }
+
+public fun kind(place: &Location): u8 { place.kind }
+
+/// Quality in percent, counting the specialists at work.
+public fun quality(place: &Location): u64 {
+    let specialists = troops::count(&place.id, troops::worker(place.kind, 2));
+    (place.quality + specialists * SPECIALIST_POINTS).min(MAX_QUALITY)
+}
+
+/// Gatherers (roles 0 and 1) and specialists (role 2) at work.
+public fun staff(place: &Location): vector<u64> {
+    vector::tabulate!(3, |r| troops::count(&place.id, troops::worker(place.kind, r as u8)))
+}
 
 public fun locked(place: &Location): bool { place.march.is_some() }
 

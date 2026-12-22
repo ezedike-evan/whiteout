@@ -173,6 +173,7 @@ export class MapView {
           if (document.pointerLockElement) document.exitPointerLock?.();
         },
         fight: () => this.enterSiege(),
+        travel: (key) => this.travelTo(key),
       },
       world,
       sites,
@@ -252,7 +253,8 @@ export class MapView {
       .mh .toast { position:absolute; left:50%; top:70px; transform:translateX(-50%); padding:10px 20px; border-radius:12px; background:rgba(13,17,36,.85); border:3px solid #ffd166; display:none; text-shadow:0 2px 0 #14182b; }
       .mh .basebtn { position:absolute; right:16px; top:56px; padding:6px 14px; border-radius:12px; border:2px solid #ffd166; background:rgba(13,17,36,.78); color:#ffd166; font:inherit; font-size:18px; cursor:pointer; pointer-events:auto; text-shadow:0 2px 0 #14182b; }
       .mh .clanbtn { right:150px; }
-      .base-on .mh .clanbtn { display:none; }
+      .mh .worldbtn { right:236px; }
+      .base-on .mh .clanbtn, .base-on .mh .worldbtn { display:none; }
       .mh .basebtn:hover { background:#ffd166; color:#14182b; text-shadow:none; }
       .base-on .mh .toast { left:calc(50% + 150px); max-width:520px; text-align:center; }
       .base-on .mh .goal, .base-on .mh .prompt, .base-on .mh .loot, .base-on .mp .mini { display:none !important; }
@@ -307,7 +309,18 @@ export class MapView {
       else this.holdings.openClan();
     });
     clanBtn.title = "Your clan: invite, join, send troops";
-    root.append(this.goal, this.prompt, this.toast, this.lootPill, this.baseBtn, clanBtn);
+    const worldBtn = document.createElement("button");
+    worldBtn.className = "basebtn worldbtn";
+    worldBtn.textContent = "WORLD";
+    worldBtn.tabIndex = -1;
+    worldBtn.addEventListener("pointerdown", (e) => e.preventDefault());
+    worldBtn.addEventListener("click", () => {
+      this.keys.clear();
+      if (this.holdings.isOpen) this.holdings.close();
+      else this.holdings.openWorld();
+    });
+    worldBtn.title = "The world map: every place, and travel to it (M)";
+    root.append(this.goal, this.prompt, this.toast, this.lootPill, this.baseBtn, clanBtn, worldBtn);
     ui.append(root);
     this.updateHud(true);
   }
@@ -436,6 +449,17 @@ export class MapView {
     this.lastCaveUrl = url;
     if (!this.noNavigate) location.assign(url);
     return url;
+  }
+
+  /** Put a place of the world on the stage and land the truck at its gate. */
+  private travelTo(key: string) {
+    const s = this.holdings.travel(key);
+    if (!s) return;
+    this.cancelLock();
+    this.convoy.reset(s.x + Math.sin(s.yaw) * 24, s.z + Math.cos(s.yaw) * 24, s.yaw, deployedOf(this.profile));
+    this.syncRigs();
+    this.snapCam = true;
+    this.holdings.open(s);
   }
 
   /** Into the fight for a named place (Places left what to fight in the tab's storage). */
@@ -736,6 +760,10 @@ export class MapView {
       // The card at a place's gate owns the keys while it is open.
       if (this.holdings.isOpen) {
         if (e.code === "Escape") this.holdings.close();
+        return;
+      }
+      if (e.code === "KeyM") {
+        this.holdings.openWorld();
         return;
       }
       if (e.code === "Enter" && this.holdings.canOpen && this.pilot.state !== "arrived") {
@@ -1140,7 +1168,7 @@ export class MapView {
     this.overlay.className = "mp";
     this.panel.className = "panel";
     this.hint.className = "hint";
-    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · B base · O lock nearest cave (autopilot) · X stop · K clear it · R reset · V fly · 1-5 places · P hide";
+    this.hint.textContent = "W/S gas·brake · A/D steer · Space handbrake · C camera · wheel zoom · click+mouse look · B base · M world map · O lock nearest cave (autopilot) · X stop · K clear it · R reset · V fly · 1-5 places · P hide";
     const wrap = document.createElement("div");
     wrap.className = "mini";
     this.mini.width = 176;

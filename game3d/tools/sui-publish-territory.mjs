@@ -1,10 +1,10 @@
 // Publish the territory contract (move/territory): bases, troops, named places and clans. Sets the server key that
-// signs fight results, creates the three places, and records it all in src/chain/deployments.json.
+// signs fight results, creates every place in the catalogue, and records it all in src/chain/deployments.json.
 //
 //   node tools/sui-publish-territory.mjs                                     testnet
 //   VITE_SUI_NETWORK=mainnet node tools/sui-publish-territory.mjs --mainnet  mainnet
 //
-// Needs `sui` on the PATH (for compiling only) and about 0.2 SUI in the admin wallet.
+// Needs `sui` on the PATH (for compiling only) and about 1 SUI in the admin wallet.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -22,12 +22,9 @@ const client = new SuiGrpcClient({ network: NETWORK, baseUrl: RPC });
 const admin = wallet("admin");
 const sponsor = wallet("sponsor");
 
-// Resource numbers are the contract's: 0 gold, 3 water, 4 lumber. The rate is per cleaner per hour.
-const PLACES = [
-  { key: "waterfall", name: "East Waterfall", resource: 3, rate: 20 },
-  { key: "mine", name: "Old Mine", resource: 0, rate: 10 },
-  { key: "forest", name: "North Forest", resource: 4, rate: 20 },
-];
+// Every place in the world catalogue (src/world/catalogue.ts) becomes a Location on chain.
+const { PLACES: WORLD, RESOURCE, RATE, baseQuality, kindIndex, placeKey, upgradeResource } = await import("../src/world/catalogue.ts");
+const PLACES = WORLD.map(([name, , , kind]) => ({ key: placeKey(name), name, kind: kindIndex(kind), resource: RESOURCE[kind], quality: baseQuality(kind), upgrade: upgradeResource(kind), rate: RATE }));
 
 const all = JSON.parse(readFileSync(record, "utf8"));
 if (!all[NETWORK]) throw new Error(`publish the game's contracts to ${NETWORK} first (tools/sui-publish.mjs)`);
@@ -58,20 +55,26 @@ setup.moveCall({
   target: `${packageId}::base::set_verifier`,
   arguments: [setup.object(adminCap), setup.object(configId), setup.pure.vector("u8", [...sponsor.getPublicKey().toRawBytes()]), setup.pure.vector("u8", [...new TextEncoder().encode(configId)])],
 });
-for (const p of PLACES) {
-  setup.moveCall({ target: `${packageId}::location::create`, arguments: [setup.object(adminCap), setup.pure.string(p.name), setup.pure.u8(p.resource), setup.pure.u64(p.rate)] });
-}
-const set = await run(setup, "set up");
+await run(setup, "set the server key");
 
-// Match each new Location to its place by name.
+// The places, a batch at a time.
 const places = {};
-for (const id of made(set, "::location::Location")) {
-  const { object } = await client.getObject({ objectId: id, include: { json: true } });
-  const place = PLACES.find((p) => p.name === object.json.name);
-  places[place.key] = id;
+for (let i = 0; i < PLACES.length; i += 25) {
+  const batch = PLACES.slice(i, i + 25);
+  const tx = new Transaction();
+  for (const p of batch) {
+    tx.moveCall({
+      target: `${packageId}::location::create`,
+      arguments: [tx.object(adminCap), tx.pure.string(p.name), tx.pure.u8(p.resource), tx.pure.u8(p.kind), tx.pure.u64(p.quality), tx.pure.u8(p.upgrade), tx.pure.u64(p.rate)],
+    });
+  }
+  const done = await run(tx, `places ${i + 1} to ${i + batch.length}`);
+  const ids = made(done, "::location::Location");
+  const objects = await Promise.all(ids.map((id) => client.getObject({ objectId: id, include: { json: true } })));
+  for (const { object } of objects) places[batch.find((p) => p.name === object.json.name).key] = object.objectId;
 }
-if (Object.keys(places).length !== PLACES.length) throw new Error(`could not find every place: ${JSON.stringify(places)}`);
+if (Object.keys(places).length !== PLACES.length) throw new Error(`could not find every place: ${Object.keys(places).length}`);
 
 all[NETWORK] = { ...all[NETWORK], territory: { packageId, configId, places } };
 writeFileSync(record, JSON.stringify(all, null, 2) + "\n");
-console.log({ network: NETWORK, packageId, configId, adminCap, places });
+console.log({ network: NETWORK, packageId, configId, adminCap, places: Object.keys(places).length });
