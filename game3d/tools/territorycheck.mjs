@@ -20,9 +20,8 @@ const arg = (name, d) => {
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error" });
 const load = (p) => vite.ssrLoadModule(p);
 const { handle } = await load("/server/api.ts");
-const { siegeSeed } = await load("/server/territory.ts");
 const { Recorder, RULES, setupArena, startRun } = await load("/src/sim/Replay.ts");
-const { GUARDS } = await load("/src/sim/Siege.ts");
+const { GUARDS, siegeSeed } = await load("/src/sim/Siege.ts");
 const { Arena } = await load("/src/world/Arena.ts");
 
 const { territory: T } = JSON.parse(readFileSync(new URL("../src/chain/deployments.json", import.meta.url), "utf8"))[NETWORK];

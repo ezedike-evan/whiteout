@@ -7,7 +7,7 @@ import { isValidSuiAddress } from "@mysten/sui/utils";
 import type { YetiProof } from "../src/sim/Commander";
 import { ECON } from "../src/sim/Economy";
 import { decode, FRAME, MAX_TICKS, replay, RULES, validSetup } from "../src/sim/Replay";
-import { GUARDS, siegeLosses } from "../src/sim/Siege";
+import { GUARDS, siegeLosses, siegeSeed } from "../src/sim/Siege";
 import { fail, json, owned, sponsor, yetiGives, type Ctx, type RunBody } from "./api";
 
 export interface TerritoryBody {
@@ -106,12 +106,6 @@ export async function territory(c: Ctx, address: string, body: TerritoryBody) {
     call("clan::send_troops", [tx.object(clan), tx.object(base), tx.object(theirs), tx.pure.u8(kind), tx.pure.u64(count)]);
   } else return fail(400, "bad request");
   return done();
-}
-
-/** The same march is always the same dice, so a player cannot shop for a kind seed. */
-export async function siegeSeed(place: string, march: number) {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${place}:${march}`));
-  return new DataView(hash).getUint32(0);
 }
 
 /** Replay the fight for a place against the troops the chain says are there, and sign the outcome. */

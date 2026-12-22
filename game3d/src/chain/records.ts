@@ -35,7 +35,7 @@ async function send(a: Account, route: string, body: unknown, calls: string[]) {
 
 /** The server replays the fight, signs what it got, and the player's passkey puts it on their record. */
 export function recordFight(a: Account, run: SavedRun, save: string, yeti?: YetiProof) {
-  return send(a, "record", { address: a.address, run: { rules: run.rules, setup: run.setup, inputs: run.inputs }, save, yeti }, ["expedition::record_first_run", "expedition::record_run"]);
+  return send(a, "record", { address: a.address, run: { rules: run.rules, setup: run.setup, inputs: run.inputs }, save, yeti }, ["expedition::record_first_run", "expedition::record_run", ...(DEPLOYMENT?.territory ? [`${DEPLOYMENT.territory.packageId}::base::credit`] : [])]);
 }
 
 export function backUp(a: Account, save: string) {

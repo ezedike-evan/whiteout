@@ -13,6 +13,8 @@ export interface CaveSpec {
   iceWave: number;
   /** What makes this cave its own, told at the mouth. Empty for the first. */
   twist: string;
+  /** Not a cave: a fight for a named place (sim/Siege.ts). */
+  siege?: boolean;
   /** A boss fight after the last wave (the twins of the final stage). */
   boss: boolean;
   /** Enemy health and damage multipliers (1 = the base game). */

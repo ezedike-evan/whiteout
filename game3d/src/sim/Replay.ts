@@ -55,7 +55,7 @@ export function setupArena(arena: Arena, s: RunSetup) {
   arena.waves = c.waves;
   arena.hasBoss = c.boss;
   arena.iceWave = c.iceWave;
-  arena.cave = { tier: c.tier, name: c.name, hpMul: c.hpMul, dmgMul: c.dmgMul, loot: c.loot, twist: c.twist };
+  arena.cave = { tier: c.tier, name: c.name, hpMul: c.hpMul, dmgMul: c.dmgMul, loot: c.loot, twist: c.twist, siege: c.siege };
   const a = archerStats(s.level, s.power, s.mood ?? 0);
   if (s.soldiers > 0) arena.setArchers(s.soldiers, BOWMEN.cooldown * a.cooldownMul, a.damageMul);
 }

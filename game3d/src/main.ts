@@ -3,7 +3,7 @@ import type { Game } from "./Game";
 import type { MapView } from "./map/MapView";
 
 /** Address settings the game reads. With none of them, the visitor gets the landing page. */
-const GAME_KEYS = ["play", "map", "cave", "boss", "wave", "coop", "stub", "nolevel", "nohud", "noauto", "quiet", "fps", "hd", "noaa", "jarvis", "archers", "archerlevel", "targeting", "cooldown", "debug", "bought", "resume", "return", "seed", "soldiers", "clean"];
+const GAME_KEYS = ["play", "map", "cave", "siege", "boss", "wave", "coop", "stub", "nolevel", "nohud", "noauto", "quiet", "fps", "hd", "noaa", "jarvis", "archers", "archerlevel", "targeting", "cooldown", "debug", "bought", "resume", "return", "seed", "soldiers", "clean"];
 
 function showError(msg: string) {
   const el = document.getElementById("stage");

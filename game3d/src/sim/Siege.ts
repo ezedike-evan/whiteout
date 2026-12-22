@@ -29,7 +29,7 @@ export function siegeSpec(garrison: number[]): CaveSpec {
   for (let i = 0; i < all.length; i += WAVE) waves.push(all.slice(i, i + WAVE));
   // Bigger squads hit and last harder, up to double.
   const mul = Math.min(2, 1 + (squad - 1) * 0.05);
-  return { tier: 3, name: "The Garrison", waves, iceWave: -1, twist: "", boss: false, hpMul: mul, dmgMul: mul, loot: 0 };
+  return { tier: 3, name: "The Garrison", waves, iceWave: -1, twist: "", boss: false, hpMul: mul, dmgMul: mul, loot: 0, siege: true };
 }
 
 /** Who dies. Winning wipes the defenders out; losing kills as large a share of them as was brought down. */
@@ -41,4 +41,10 @@ export function siegeLosses(force: number[], garrison: number[], won: boolean, k
     attacker: force.map((n) => (won ? Math.floor(n * 0.15) : Math.ceil(n * 0.5))),
     defender: [0, 1, 2, 3].map((k) => (k < 3 ? Math.floor(garrison[k] * share) : 0)),
   };
+}
+
+/** The same march is always the same dice, so a player cannot shop for a kind seed. */
+export async function siegeSeed(place: string, march: number) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${place}:${march}`));
+  return new DataView(hash).getUint32(0);
 }

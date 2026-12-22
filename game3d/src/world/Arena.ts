@@ -172,7 +172,7 @@ export class Arena implements World {
   /** The wave icicles rain through (0-based), or -1 for none; a cave sets its own. */
   iceWave: number = ICEFALL.wave;
   /** A cave fight: enemies are tougher and hit harder by these factors, and the run ends by going back to the map. */
-  cave: { tier: number; name: string; hpMul: number; dmgMul: number; loot: number; twist: string } | null = null;
+  cave: { tier: number; name: string; hpMul: number; dmgMul: number; loot: number; twist: string; siege?: boolean } | null = null;
   /**
    * The convoy's soldiers on the ledges, shooting down (see sim/Bowmen). Empty unless a run brings
    * soldiers: setArchers() fills it, and reset() puts them back for a fresh run.
@@ -360,7 +360,7 @@ export class Arena implements World {
     const first = q.has("boss") ? this.waves.length : clamp(Number(q.get("wave") ?? 1) - 1 || 0, 0, this.waves.length);
     // A cave opens with a camera move in from outside; the first wave comes after it.
     if (this.cave) {
-      this.banner(this.cave.name.toUpperCase(), `TIER ${this.cave.tier} CAVE · ${this.cave.twist || (this.bowmen.count ? "YOUR HITS CALL THE ARCHERS" : "CLEAR IT OUT")}`, false);
+      this.banner(this.cave.name.toUpperCase(), `${this.cave.siege ? "A FIGHT FOR THIS PLACE" : `TIER ${this.cave.tier} CAVE`} · ${this.cave.twist || (this.bowmen.count ? "YOUR HITS CALL THE ARCHERS" : "CLEAR IT OUT")}`, false);
       this.cine = { kind: "enter", t: 0, dur: 2.6, locksInput: true };
     }
     this.after(this.cave ? 2.4 : 0.7, () => this.startWave(first));

@@ -29,6 +29,8 @@ import { drawShadows, drawTelegraphs, drawVolleyRing } from "./render/Telegraphs
 import type { CreateUI, HudState, ScreenPt, Settings, UI } from "./ui/contract";
 import { Boss } from "./sim/Boss";
 import { caveSpec, TIER_COLOR, type CaveSpec } from "./sim/CaveSpec";
+import { siegeSpec } from "./sim/Siege";
+import { loadSiege, saveSiegeRun } from "./chain/siege";
 import { loadCampaign } from "./map/Campaign";
 import { Arena } from "./world/Arena";
 import type { CreateLevel, Level } from "./world/levelTypes";
@@ -69,7 +71,9 @@ export class Game {
   readonly rig = new CamRig();
   readonly arena: Arena;
   /** ?cave=1..5: this run is the inside of a cave from the map (tougher with the tier), and it ends by going back there. */
-  readonly cave: CaveSpec | null = q.has("cave") ? caveSpec(Number(q.get("cave")) || 1) : null;
+  /** ?siege: this run is a fight for a named place; the map left what to fight in the tab's storage. It plays like a cave. */
+  private readonly siege = q.has("siege") ? loadSiege() : null;
+  readonly cave: CaveSpec | null = this.siege ? siegeSpec(this.siege.setup.garrison!) : q.has("cave") ? caveSpec(Number(q.get("cave")) || 1) : null;
   private recorder: Recorder | null = null;
   private setup: RunSetup | null = null;
   /** How the soldiers feel as they walk in (the tavern's supplies now), or ?mood=0|1|2 for a check. It scales the arrows, and goes into the recorded setup so the replay plays the same fight. */
@@ -163,7 +167,7 @@ export class Game {
     // A cave is set up by the same function the replay uses, from the army that walked in.
     const base = this.cave ? loadProfile() : null;
     if (this.cave) {
-      this.setup = { seed: 0, tier: this.cave.tier, soldiers: loadCampaign()?.soldiers ?? 0, level: base!.level, power: base!.commander?.power ?? null, mood: this.moodNow(base!, q) };
+      this.setup = this.siege?.setup ?? { seed: 0, tier: this.cave.tier, soldiers: loadCampaign()?.soldiers ?? 0, level: base!.level, power: base!.commander?.power ?? null, mood: this.moodNow(base!, q) };
       setupArena(this.arena, this.setup);
       this.tintForCave(this.cave.tier);
     }
@@ -350,7 +354,7 @@ export class Game {
     music.unlock();
     sfx.wave();
     if (this.recorder && !coop) {
-      this.recorder.clear(crypto.getRandomValues(new Uint32Array(1))[0]);
+      this.recorder.clear(this.siege ? this.siege.setup.seed : crypto.getRandomValues(new Uint32Array(1))[0]);
       startRun(this.arena, this.recorder.seed);
     } else this.arena.begin();
     // 2 players: the camera turns on its own, so the mouse is never captured.
@@ -424,8 +428,11 @@ export class Game {
     const r = this.caveResult();
     if (!r) return;
     try {
-      sessionStorage.setItem("whiteout.caveResult", JSON.stringify(r));
-      if (this.recorder && !this.coop && r.result !== "retreat") saveRun({ rules: RULES, setup: { ...this.setup!, seed: this.recorder.seed }, inputs: this.recorder.encode(), tier: r.tier, result: r.result });
+      // A fight for a place is kept apart: the map sends it to be judged, and it pays no loot.
+      if (this.siege) {
+        if (this.recorder && !this.coop && r.result !== "retreat") saveSiegeRun(this.siege.place, { rules: RULES, setup: { ...this.setup!, seed: this.recorder.seed }, inputs: this.recorder.encode() });
+      } else sessionStorage.setItem("whiteout.caveResult", JSON.stringify(r));
+      if (this.recorder && !this.siege && !this.coop && r.result !== "retreat") saveRun({ rules: RULES, setup: { ...this.setup!, seed: this.recorder.seed }, inputs: this.recorder.encode(), tier: r.tier, result: r.result });
     } catch {
       /* storage blocked: the map just sees a retreat */
     }

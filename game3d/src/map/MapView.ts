@@ -27,6 +27,8 @@ import { loadProfile, profileOff, saveProfile } from "./Profile";
 import { ACCOUNT_EVENT, loadAccount } from "../chain/config";
 import { AccountPanel } from "../ui/account";
 import { createOutpostView, tierColor, tierCss, type OutpostView } from "./OutpostModel";
+import { Places } from "./places/Places";
+import { findSites, SITE_KEEP_OUT } from "./places/sites";
 import { Scenery } from "./Scenery";
 import { MAP, Terrain, type Biome } from "./Terrain";
 import { WHEEL, WHEEL_POS, createTruckView, type TruckView } from "./TruckModel";
@@ -75,6 +77,8 @@ export class MapView {
   /** The caves out on the map: they rise at random places, can be claimed by one patrol, and sink when cleared. */
   readonly outposts: Outposts;
   private outpostViews = new Map<number, OutpostView>();
+  /** The waterfall, mine and forest that players hold (map/places). */
+  private holdings!: Places;
   private marks: HTMLCanvasElement;
   private marksKey = "";
   /** Drives the lead truck to a cave by itself. Jarvis will give it orders later; for now the player (or a click) does. */
@@ -155,7 +159,26 @@ export class MapView {
     this.sky.mesh.renderOrder = 3;
     this.scenery = new Scenery(this.terrain);
     this.mapRoot.add(this.terrain.group, this.scenery.group, this.sky.mesh, this.weather.snow);
-    this.outposts = new Outposts(this.outpostWorld(), this.terrain.seed, Math.max(0, Number(q.get("outposts") ?? OUTPOST.count) | 0));
+    // The named places are found before the caves rise, so the caves keep clear of them.
+    const sites = findSites(this.outpostWorld());
+    const world = this.outpostWorld();
+    this.holdings = new Places(
+      {
+        scene: this.mapRoot,
+        ui,
+        profile: () => this.profile,
+        halt: () => {
+          this.keys.clear();
+          this.cancelLock();
+          if (document.pointerLockElement) document.exitPointerLock?.();
+        },
+        fight: () => this.enterSiege(),
+      },
+      world,
+      sites,
+    );
+    world.onRoad = (x, z) => this.terrain.onRoad(x, z) || sites.some((s) => Math.hypot(s.x - x, s.z - z) < SITE_KEEP_OUT);
+    this.outposts = new Outposts(world, this.terrain.seed, Math.max(0, Number(q.get("outposts") ?? OUTPOST.count) | 0));
     this.env = {
       heightAt: (x, z) => this.terrain.heightAt(x, z),
       gripAt: (x, z) => this.terrain.gripAt(x, z),
@@ -163,6 +186,7 @@ export class MapView {
       obstacles: (x, z, r, out) => {
         this.terrain.solidsNear(x, z, r, out);
         this.outposts.obstacles(x, z, r, out);
+        this.holdings.obstacles(x, z, r, out);
       },
     };
     this.control = q.has("fly") ? "fly" : "drive";
@@ -399,6 +423,18 @@ export class MapView {
     this.lastCaveUrl = url;
     if (!this.noNavigate) location.assign(url);
     return url;
+  }
+
+  /** Into the fight for a named place (Places left what to fight in the tab's storage). */
+  private enterSiege() {
+    saveProfile(this.profile);
+    this.persist();
+    const back = new URLSearchParams(location.search);
+    back.delete("siege");
+    back.set("resume", "");
+    const url = `?siege&return=${encodeURIComponent("?" + back.toString())}`;
+    this.lastCaveUrl = url;
+    if (!this.noNavigate) location.assign(url);
   }
 
   /** Back from a cave (`?map&resume`): the convoy is where it was, and the result of the fight is applied. */
@@ -684,6 +720,15 @@ export class MapView {
         this.keys.clear();
         return;
       }
+      // The card at a place's gate owns the keys while it is open.
+      if (this.holdings.isOpen) {
+        if (e.code === "Escape") this.holdings.close();
+        return;
+      }
+      if (e.code === "Enter" && this.holdings.canOpen && this.pilot.state !== "arrived") {
+        this.holdings.open();
+        return;
+      }
       this.keys.add(e.code);
       // Free soldiers from the keyboard would make the barracks pointless: only in a test setup, which saves nothing.
       if ((e.code === "Minus" || e.code === "Equal") && profileOff()) this.setSoldiers(this.convoy.soldiers + (e.code === "Equal" ? 1 : -1) * (e.shiftKey ? 1 : CONVOY.perTruck));
@@ -787,6 +832,7 @@ export class MapView {
       this.updateCamera();
     }
     this.base.frame(dt);
+    this.holdings.frame(this.camera, this.truck.s, !inBase && !this.shotMode);
     // The tavern's supplies run down by the clock, so the saved number is brought up now and then (a cave reads it when the convoy walks in).
     this.saveAcc += dt;
     if (this.saveAcc > 15) {
@@ -804,7 +850,7 @@ export class MapView {
     const cam = this.camera.position;
     this.hud.shown = this.mapRoot.visible ? t.cull(cam.x, cam.z, this.base.cullRange()) : 0;
     if (!this.base.underground) {
-      this.scenery.update(dt, cam, this.convoy.all(), this.outposts.list, this.outposts.version);
+      this.scenery.update(dt, cam, this.convoy.all(), [...this.outposts.list, ...this.holdings.sites], this.outposts.version);
       this.weather.update(this.time);
       this.sky.setTime(this.time);
     }
@@ -1133,7 +1179,7 @@ export class MapView {
 
   /** The caves on the minimap: a dot in each tier color, hollow while a patrol is inside, the locked one ringed, and the route. Redrawn only when something changed. */
   private drawMarks() {
-    const key = `${this.outposts.version}:${this.pilot.version}:${this.lockedId}`;
+    const key = `${this.outposts.version}:${this.pilot.version}:${this.lockedId}:${this.holdings.version}`;
     if (this.marksKey === key) return;
     this.marksKey = key;
     const ctx = this.marks.getContext("2d")!;
@@ -1155,6 +1201,15 @@ export class MapView {
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#14182b";
       ctx.stroke();
+    }
+    // The named places: squares, white unclaimed, red held, gold yours.
+    for (const s of this.holdings.sites) {
+      const stand = this.holdings.standing(s.key);
+      ctx.fillStyle = stand === "mine" ? "#ffd166" : stand === "held" ? "#d9554b" : "#f4f8ff";
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#14182b";
+      ctx.fillRect(px(s.x) - 4.5, px(s.z) - 4.5, 9, 9);
+      ctx.strokeRect(px(s.x) - 4.5, px(s.z) - 4.5, 9, 9);
     }
     const path = this.pilot.path;
     if (path && path.count > 1) {
