@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 
 if (existsSync(".env")) process.loadEnvFile(".env"); // what is already set wins
 const token = process.env.DISCORD_BOT_TOKEN;
-const site = (process.env.SITE || "https://yeti-whiteout.netlify.app").replace(/\/$/, "");
+const site = (process.env.SITE || "https://whiteout.quest").replace(/\/$/, "");
 const gateway = process.env.DISCORD_GATEWAY || "wss://gateway.discord.gg";
 if (!token) throw new Error("DISCORD_BOT_TOKEN is not set");
 
@@ -32,8 +32,8 @@ let tries = 0;
 const roles = new Set();
 const note = (roleList) => roleList?.forEach((r) => r.tags?.bot_id === me && roles.add(r.id));
 
-async function pass(m, text) {
-  const body = JSON.stringify({ id: m.id, channel: m.channel_id, user: m.author.id, text });
+async function pass(m, text, role) {
+  const body = JSON.stringify({ id: m.id, channel: m.channel_id, user: m.author.id, text, role });
   for (let i = 0; i < 3; i++) {
     const at = String(Date.now());
     const mark = createHmac("sha256", token).update(`${at}.${body}`).digest("hex");
@@ -53,8 +53,8 @@ function message(m) {
   if (!m.author || m.author.bot || m.webhook_id) return;
   const named = m.mentions?.some((u) => u.id === me) || !m.guild_id;
   const byRole = m.mention_roles?.some((r) => roles.has(r));
-  // Discord hides the words of a message that names only the role, so he can just say that he is there.
-  if (named || byRole) void pass(m, m.content ?? "");
+  // Discord hides the words of a message that names only the role: the site is told, so he can say how to reach him.
+  if (named || byRole) void pass(m, m.content ?? "", !named);
 }
 
 function connect() {

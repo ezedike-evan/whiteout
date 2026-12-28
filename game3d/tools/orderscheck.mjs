@@ -204,14 +204,15 @@ try {
     try {
       await new Promise((r) => ear.stdout.once("data", r));
       let id = BigInt(Date.now() - 1420070400000) << 22n;
-      const write = async (content, user = "9007199254740993") => {
-        const m = { id: String(++id), channel_id: "9001", guild_id: "600", author: { id: user }, mentions: [{ id: "42" }], content: `<@42> ${content}` };
+      const write = async (content, user = "9007199254740993", more = {}) => {
+        const m = { id: String(++id), channel_id: "9001", guild_id: "600", author: { id: user }, mentions: [{ id: "42" }], content: `<@42> ${content}`, ...more };
         const n = calls("POST", /9001\/messages$/).length;
         g.event("MESSAGE_CREATE", m);
         for (let i = 0; i < 300 && calls("POST", /9001\/messages$/).length === n; i++) await sleep(100);
         return { m, said: calls("POST", /9001\/messages$/)[n]?.body };
       };
       check(/\/link first/.test((await write("hello", "5")).said?.content), "@Jarvis from someone he does not know: link first");
+      check(/pick the one with the crystal/.test((await write("", undefined, { content: "", mentions: [], mention_roles: ["601"] })).said?.content), "to someone who picked his role instead of him he says how to reach him");
       check(/no standing orders/.test((await write(`send 2 troops to ${name}`)).said?.content), "without orders he sends nobody");
       await must(ann, { action: "orders-give", count: 5, keep: 0, days: 1 }, "Ann gives him orders");
       check(/allow only 5/.test((await write(`send 500 troops to ${name}`)).said?.content), "past the orders he refuses");

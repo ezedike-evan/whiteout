@@ -7,8 +7,22 @@ const GAME_KEYS = ["play", "map", "cave", "siege", "boss", "wave", "coop", "stub
 
 function showError(msg: string) {
   const el = document.getElementById("stage");
-  if (el) el.innerHTML = `<p style="font:20px system-ui;color:#f4f8ff;max-width:560px;margin:auto;text-align:center;padding:16px">${msg}</p>`;
+  if (el) el.innerHTML = `<div style="position:absolute;inset:0;display:grid;place-content:center;justify-items:center;padding:16px"><p style="font:20px/1.4 system-ui;color:#f4f8ff;max-width:560px;margin:0;text-align:center">${msg}</p></div>`;
 }
+
+/** A file of the game did not arrive (the browsers word it differently): the connection, or an update since the page opened. */
+const lost = (err: unknown) => /dynamically imported module|preload CSS|module script failed/i.test(String(err));
+const TRIED = "whiteout.reload";
+const tried = (set?: boolean) => {
+  try {
+    if (set === undefined) return sessionStorage.getItem(TRIED) !== null;
+    if (set) sessionStorage.setItem(TRIED, "1");
+    else sessionStorage.removeItem(TRIED);
+    return true;
+  } catch {
+    return set === undefined; // no storage: count as tried, or it could reload for ever
+  }
+};
 
 async function boot() {
   await document.fonts.load('40px "Lilita One"').catch(() => {});
@@ -47,7 +61,13 @@ async function boot() {
   (window as unknown as { game: Game }).game = game;
 }
 
-boot().catch((err) => {
-  console.error(err);
-  showError("WHITEOUT could not start its graphics. Turn on hardware acceleration in your browser settings, then reload.");
-});
+boot()
+  .then(() => tried(false))
+  .catch((err) => {
+    console.error(err);
+    if (!lost(err)) return showError("WHITEOUT could not start its graphics. Turn on hardware acceleration in your browser settings, then reload.");
+    // Once by itself, then the player decides.
+    if (!tried() && tried(true)) return location.reload();
+    showError(`The connection dropped while WHITEOUT was loading.<br><button type="button" style="font:inherit;margin-top:20px;min-height:48px;padding:10px 28px;border:0;border-radius:12px;background:#ffd166;color:#14182b;cursor:pointer;pointer-events:auto">Try again</button>`);
+    document.querySelector("#stage button")?.addEventListener("click", () => location.reload());
+  });

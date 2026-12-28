@@ -21,7 +21,7 @@ RIMEJAWs**, Keepers of the Frozen Pass.
 
 ## Play it
 
-Live: https://yeti-whiteout.netlify.app/ (the overworld is at `/?map`).
+Live: https://whiteout.quest/ (the overworld is at `/?map`).
 
 To run it yourself you need Node 22+ and a browser with graphics acceleration on (Chrome or Edge recommended).
 

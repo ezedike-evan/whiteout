@@ -25,7 +25,7 @@ Form: https://hackathon.lofitheyeti.com/ → **Submit Project**. The page gives 
 | Logo (1:1) | `docs/media/brand/logo-square.png` |
 | GitHub | https://github.com/ezedike-evan/whiteout |
 | Demo video | YouTube link, **to upload** (made, 3:19) |
-| Website | https://yeti-whiteout.netlify.app/ |
+| Website | https://whiteout.quest/ |
 | Docs | https://github.com/ezedike-evan/whiteout#readme |
 | Package ID (testnet) | `0x51e20a88720f60c752789cc2d41073354e28278e7cb4f1639f7ccb4c13740a65` (territory, version 2; version 1 is `0x0f5d0c00c7a736f82187c3a8ae95b3177e4a2b4abe7b756fa91237af2e17e9a4`). Others are in the README |
 

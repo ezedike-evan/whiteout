@@ -79,7 +79,7 @@ const looks = new Transaction();
 const show = (kind, fields) => {
   const type = `${packageId}::${kind}`;
   const [display, cap] = looks.moveCall({ target: "0x2::display_registry::new_with_publisher", typeArguments: [type], arguments: [looks.object("0xd"), looks.object(ids.publisher)] });
-  for (const [name, value] of Object.entries({ ...fields, project_url: "https://yeti-whiteout.netlify.app/" })) {
+  for (const [name, value] of Object.entries({ ...fields, project_url: "https://whiteout.quest/" })) {
     looks.moveCall({ target: "0x2::display_registry::set", typeArguments: [type], arguments: [display, cap, looks.pure.string(name), looks.pure.string(value)] });
   }
   looks.moveCall({ target: "0x2::display_registry::share", typeArguments: [type], arguments: [display] });

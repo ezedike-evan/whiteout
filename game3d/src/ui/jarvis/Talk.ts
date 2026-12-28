@@ -58,6 +58,8 @@ export class Talk {
   private discord = false;
   /** Standing orders: undefined while they are being read. */
   private orders?: Orders | null;
+  /** Warriors at home, or null when that could not be read. */
+  private atHome: number | null = null;
   private changing = false;
   private chosen: { warriors: number; keep: number; days: number } = { warriors: 20, keep: 10, days: 7 };
   /** The Discord name tied to this player, and a link from Discord waiting for a yes. */
@@ -266,7 +268,8 @@ export class Talk {
     if (!a) return;
     try {
       const b = await book();
-      [this.orders, this.known] = await Promise.all([b.readOrders(a.address), b.discordName(a).catch(() => null)]);
+      const home = import("../../chain/territory").then((t) => t.readBase(a.address)).then((h) => h && h.troops.reduce((x, y) => x + y, 0)).catch(() => null);
+      [this.orders, this.known, this.atHome] = await Promise.all([b.readOrders(a.address), b.discordName(a).catch(() => null), home]);
     } catch {
       this.told = "I could not read your orders just now. Close me and try again.";
     }
@@ -301,8 +304,14 @@ export class Talk {
     if (o === undefined) return told || `<p><span class="dots" role="status" aria-label="Reading your orders"><i></i><i></i><i></i></span></p>`;
     const dc = !this.discord ? "" : this.known ? `<div class="dc"><span>On Discord I know you as <b>${esc(this.known)}</b></span><button type="button" class="btn n" data-unlink>Unlink</button></div>` : `<div class="dc"><span>Want to talk to me on Discord? Type <b>/link</b> to me there.</span></div>`;
     const did = o?.done.length ? `<h4>What I did</h4><ul>${o.done.map((d) => `<li><b>${d.warriors}</b> warrior${d.warriors === 1 ? "" : "s"} to ${esc(d.place)}<small>${ago(d.at)}</small></li>`).join("")}</ul>` : "";
+    const stuck = o && o.left > 0 && this.atHome !== null && this.atHome <= o.keep;
+    const may = !o
+      ? ""
+      : stuck
+        ? `I can send nobody yet: <b>${this.atHome}</b> ${this.atHome === 1 ? "is" : "are"} at home, and you told me to keep <b>${o.keep}</b> there. Train more warriors, or change that number.`
+        : `I may still send <b>${o.left}</b> warrior${o.left === 1 ? "" : "s"} to walls that need help. ${o.keep ? `<b>${o.keep}</b> always stay at home.` : "Everyone at home may go."}`;
     if (on && !this.changing)
-      return `${told}<h3>I am on watch until ${new Date(o.until).toLocaleDateString(undefined, { day: "numeric", month: "long" })}</h3><p>I may still send <b>${o.left}</b> warrior${o.left === 1 ? "" : "s"} to walls that need help. ${o.keep ? `<b>${o.keep}</b> always stay at home.` : "Everyone at home may go."}</p><div class="row"><button type="button" class="btn g" data-change>Change</button><button type="button" class="btn n" data-end>${I.finger}End the watch</button></div>${did}${dc}`;
+      return `${told}<h3>I am on watch until ${new Date(o.until).toLocaleDateString(undefined, { day: "numeric", month: "long" })}</h3><p>${may}</p><div class="row"><button type="button" class="btn g" data-change>Change</button><button type="button" class="btn n" data-end>${I.finger}End the watch</button></div>${did}${dc}`;
     const pick = (key: "warriors" | "keep" | "days", label: string, names?: string[]) =>
       `<div class="choose" role="radiogroup" aria-label="${label}"><span>${label}</span><div>${ORDER_CHOICES[key].map((n, i) => `<button type="button" role="radio" data-pick="${key}:${n}" aria-checked="${this.chosen[key] === n}">${names?.[i] ?? n}</button>`).join("")}</div></div>`;
     return `${told}<h3>Shall I keep watch while you are away?</h3><p class="about">I send help to your thin walls, collect finished training and bring in your goods. I never attack, spend, or take anyone off a wall.</p>${pick("warriors", "Send at most")}${pick("keep", "Keep at home")}${pick("days", "For", ["A day", "A week", "A month"])}<div class="row"><button type="button" class="btn y" data-give>${I.finger}Keep watch</button>${on ? `<button type="button" class="btn n" data-change>Back</button>` : ""}</div>${did}${dc}`;

@@ -55,6 +55,7 @@ try {
   check(await until(() => passed.length === 2), "so is a private message");
   write({ mention_roles: ["601"] });
   check(await until(() => passed.length === 3), "and one that names his role instead of him");
+  check(passed[2].role === true && passed[0].role === false, "marked as such, so he can say how to reach him");
   await sleep(300);
   check(passed.length === 3, "other talk, and other bots, are not passed on");
   down = 1;

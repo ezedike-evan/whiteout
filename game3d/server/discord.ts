@@ -243,12 +243,14 @@ function fromListener(env: Env, text: string, headers: Headers) {
 
 const SEND = /^(?:please\s+)?send\s+(\d{1,6})\s+(?:(?:more\s+)?(?:warriors?|troops?|soldiers?|men)\s+)?to\s+(?:the\s+)?(.+?)[\s.!]*$/i;
 
+const WRONG_JARVIS = "I heard my name but not your words. Discord lists two Jarvises when you type @: pick the one with the crystal picture, not the role, and ask again. /jarvis works too.";
+
 /** Someone wrote to @Jarvis, or to him in private. He answers where he was asked. */
 export async function heard(env: Env, host: Host, c: Ctx | null, site: string, text: string, headers: Headers): Promise<Response> {
   const store = host.store;
   if (!discordOpen(env) || !c?.d.territory || !store) return fail(503, "Discord is not set up");
   if (!fromListener(env, text, headers)) return fail(401, "not from the listener");
-  const m = JSON.parse(text) as { id: string; channel: string; user: string; text: string };
+  const m = JSON.parse(text) as { id: string; channel: string; user: string; text: string; role?: boolean };
   if (![m.id, m.channel, m.user].every((x) => /^\d{1,20}$/.test(x))) return fail(400, "bad message");
   // Heard twice, he still answers, and sends, once.
   if (!(await store.claim(`heard/${m.id}`, 1))) return json(200, { again: true });
@@ -257,6 +259,7 @@ export async function heard(env: Env, host: Host, c: Ctx | null, site: string, t
     .replace(/\s+/g, " ")
     .trim();
   const reply = async (): Promise<Said> => {
+    if (m.role && !asked) return say(WRONG_JARVIS);
     const address = await store.get<string>(byUser(m.user));
     if (!address) return say(STRANGER);
     if (!asked) return say("Yes? Ask me about your base, your clan or the world, or tell me to send warriors to a place you hold.");
