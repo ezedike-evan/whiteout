@@ -155,6 +155,11 @@ public fun start_training(config: &Config, base: &mut Base, kind: u8, count: u64
 /// The finished batch becomes troops.
 public fun collect(base: &mut Base, clock: &Clock, ctx: &mut TxContext) {
     assert_owner(base, ctx);
+    collect_for(base, clock, ctx);
+}
+
+/// The caller has checked who is asking.
+public(package) fun collect_for(base: &mut Base, clock: &Clock, ctx: &mut TxContext) {
     assert!(base.training.is_some(), ENotTraining);
     let Training { kind, count, ready_at } = base.training.extract();
     assert!(clock.timestamp_ms() >= ready_at, ENotReady);

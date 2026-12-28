@@ -248,6 +248,26 @@ fun an_abandoned_march_frees_the_place_and_costs_half() {
     done(s, clock);
 }
 
+/// The marcher may never come back: whoever plays next can end the march, and its survivors still go to the marcher's base.
+#[test]
+fun anyone_can_end_an_abandoned_march() {
+    let (mut s, mut clock, ann, ben) = world();
+    let mut place = s.take_shared<Location>();
+    let mut home = s.take_shared_by_id<Base>(ann);
+    let mut other = s.take_shared_by_id<Base>(ben);
+    location::march(&mut place, &mut home, vector[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
+    clock.increment_for_testing(600_001);
+    s.next_tx(BEN);
+    location::expire(&mut place, &mut home, &clock, s.ctx());
+    assert!(base::troops_home(&home) == vector[25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    location::march(&mut place, &mut other, vector[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &clock, s.ctx());
+    assert!(location::locked(&place));
+    ts::return_shared(place);
+    ts::return_shared(home);
+    ts::return_shared(other);
+    done(s, clock);
+}
+
 #[test]
 fun a_clanmate_receives_troops() {
     let (mut s, clock, ann, ben) = world();

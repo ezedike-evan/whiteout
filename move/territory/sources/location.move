@@ -118,7 +118,13 @@ public fun create(
 
 /// Move more of your troops from home into a place you hold.
 public fun reinforce(place: &mut Location, home: &mut Base, force: vector<u64>, clock: &Clock, ctx: &mut TxContext) {
-    assert_holder(place, home, ctx);
+    base::assert_owner(home, ctx);
+    reinforce_for(place, home, force, clock, ctx);
+}
+
+/// The caller has checked who is asking.
+public(package) fun reinforce_for(place: &mut Location, home: &mut Base, force: vector<u64>, clock: &Clock, ctx: &mut TxContext) {
+    assert_held_by(place, home);
     claim_into(place, home, clock);
     move_in(place, home, &force, ctx);
 }
@@ -168,6 +174,11 @@ public fun upgrade(place: &mut Location, home: &mut Base, clock: &Clock, ctx: &T
 
 public fun claim(place: &mut Location, home: &mut Base, clock: &Clock, ctx: &TxContext) {
     base::assert_owner(home, ctx);
+    claim_for(place, home, clock);
+}
+
+/// The caller has checked who is asking.
+public(package) fun claim_for(place: &mut Location, home: &mut Base, clock: &Clock) {
     assert!(place.holder.contains(&base::owner(home)), ENotHolder);
     claim_into(place, home, clock);
 }
@@ -345,6 +356,10 @@ fun move_in(place: &mut Location, home: &mut Base, force: &vector<u64>, ctx: &mu
 
 fun assert_holder(place: &Location, home: &Base, ctx: &TxContext) {
     base::assert_owner(home, ctx);
+    assert_held_by(place, home);
+}
+
+fun assert_held_by(place: &Location, home: &Base) {
     assert!(place.holder.contains(&base::owner(home)), ENotHolder);
     assert!(place.march.is_none(), ELocked);
 }
