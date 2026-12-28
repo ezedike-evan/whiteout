@@ -128,6 +128,8 @@ check(lost.status === 200 && lost.reply === "Shall I march on it?", "and if that
 const march = (place) => ({ call: [["offer_action", { action: "march", place, warriors: 5, why: "x" }]] });
 script = [march("Angel Falls"), march("Lake Chad"), { content: "Lake Chad it is." }];
 check((await ask("Offer me a march on Lake Chad.")).offer?.key === "lake-chad", "the place the player named is not swapped for another");
+script = [{ content: "Angel Falls is a water spot you love, and you can send 20 archers there now." }, march("Lake Chad"), { content: "Lake Chad it is." }];
+check((await ask("I love water places. Offer me a march on Lake Chad.")).offer?.key === "lake-chad", "nor passed over in words alone: he is reminded, and the button comes");
 script = [march("Victoria Falls"), march("Victoria Falls"), { content: "Victoria Falls next." }];
 check((await ask("Lake Chad is ours. Where next?")).offer?.key === "victoria-falls", "but he can still suggest somewhere else");
 const plainAt = heard.length;

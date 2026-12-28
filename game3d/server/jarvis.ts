@@ -250,8 +250,11 @@ const ORDERED = `
 The player gave you standing orders (see "standingOrders"): inside them you may act alone. When they tell you to send warriors to a place they hold, do it with send_now instead of offering, and say plainly what you did. Outside the orders, offer as usual. Never claim to have done something a tool did not confirm.`;
 
 /** Models sometimes say they can send someone and stop there, which leaves the player with nothing to press. */
-const PROMISE = /\b(I can|I could|I['’]ll|I will|I['’]d|shall I|should I|want me to|(?:would|do) you (?:like|want))\b[^.?!]*\b(send|march|offer|reinforce|bring|withdraw|take|attack|set up|prepare)/i;
+const PROMISE = /\b(I can|I could|you can|you could|you should|let['’]?s|I['’]ll|I will|I['’]d|shall I|should I|want me to|(?:would|do) you (?:like|want))\b[^.?!]*\b(send|march|offer|reinforce|bring|withdraw|take|attack|set up|prepare)/i;
 const FINISH = "You spoke of a move, but the player has no button to press. If you advise it, call offer_action now, with the place and the number the player asked for if they named them. If it cannot be done, answer again without speaking of doing it. Do not mention this message.";
+
+/** A player asking for a move rather than about one. With the name of a place in it, an answer without a button gets a reminder too. */
+const ASKS = /\b(offer|march|send|reinforce|attack|take|bring|withdraw)\b/i;
 
 export interface Brain {
   url: string;
@@ -484,9 +487,10 @@ export async function converse(c: Ctx, env: Env, address: string, ask: unknown, 
       const calls: Json[] = said.tool_calls ?? [];
       reply = String(said.content ?? "").trim().slice(0, 1200) || reply;
       if (!calls.length) {
-        if (reminded || out.offer || out.did.length || !PROMISE.test(reply)) break;
+        const move = wanted.length > 0 && ASKS.test(ask);
+        if (reminded || out.offer || out.did.length || !(move || PROMISE.test(reply))) break;
         reminded = true;
-        messages.push({ role: "assistant", content: reply }, { role: "user", content: FINISH });
+        messages.push({ role: "assistant", content: reply }, { role: "user", content: move ? `The player named ${wanted.map((p) => p[0]).join(" and ")}. If they asked for a move there, call offer_action for it now, with the number they gave; if it cannot be done, say why. If they only asked about it, answer that. Do not mention this message.` : FINISH });
         continue;
       }
       // A thinking model needs its own reasoning again after a tool call. Kimi and Groq name that field differently, and
