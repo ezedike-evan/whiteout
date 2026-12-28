@@ -8,8 +8,11 @@
 import { DEFAULT_BINDINGS, cloneBindings, type Bindings, type ButtonAct } from "./bindings";
 import type { Vec } from "./math";
 import type { Capture } from "../ui/contract";
+import { PHONE } from "../ui/touch/phone";
 
-export type Device = "pad" | "kbm";
+export type Device = "pad" | "kbm" | "touch";
+/** What is in use when it is not a controller. A phone also reports each touch as a mouse: that is still a touch. */
+const HANDS: Device = PHONE ? "touch" : "kbm";
 
 export interface Actions {
   /** Movement in world space (ground x / z), magnitude 0..1. The arena fills this in from `stick` and the camera. */
@@ -78,7 +81,7 @@ function padMove(pad: Gamepad, now: boolean[], out: { x: number; y: number }) {
 }
 
 export class Input {
-  device: Device = "kbm";
+  device: Device = HANDS;
   private down = new Set<string>();
   private pressed = new Set<string>();
   private mouseDown = [false, false, false];
@@ -108,11 +111,14 @@ export class Input {
 
   // Test hooks (headless runs): scripted presses and sticks.
   private injected = new Set<ActionName>();
-  /** When set, replaces the movement stick. x = right, y = forward. */
+  /** The thumb's stick, or a scripted one. When set, replaces the movement stick. x = right, y = forward. */
   virtualStick: { x: number; y: number } | null = null;
   /** 2-player test hooks: scripted presses and stick for P2. */
   private injected2 = new Set<ActionName>();
   virtualStick2: { x: number; y: number } | null = null;
+
+  /** Touch: how fast the camera turns on its own, -1..1 (it follows the way Lofi runs while no thumb is on it). */
+  turn = 0;
 
   /** Which key / button does what. The game sets this from the saved bindings. */
   bindings: Bindings = cloneBindings(DEFAULT_BINDINGS);
@@ -146,7 +152,7 @@ export class Input {
         if (e.repeat) return;
         if (e.code === "Escape") this.endCapture({ kind: "cancel" });
         else if (this.capturing.kind === "key") this.endCapture({ kind: "key", code: e.code });
-        this.device = "kbm";
+        this.device = HANDS;
         return;
       }
       // Keys typed into a menu control (the sensitivity slider) belong to that control. Esc always pauses / resumes.
@@ -154,7 +160,7 @@ export class Input {
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(e.code)) e.preventDefault();
       if (!this.down.has(e.code)) this.pressed.add(e.code);
       this.down.add(e.code);
-      this.device = "kbm";
+      this.device = HANDS;
     });
     on("keyup", (e) => this.down.delete(e.code));
     on("mousemove", (e) => {
@@ -162,8 +168,9 @@ export class Input {
         this.mouseDX += e.movementX;
         this.mouseDY += e.movementY;
       }
-      if (e.movementX || e.movementY) this.device = "kbm";
+      if (!PHONE && (e.movementX || e.movementY)) this.device = "kbm";
     });
+    if (PHONE) on("pointerdown", () => (this.device = "touch"), { capture: true });
     on("mouseup", (e) => {
       if (e.button <= 2) this.mouseDown[e.button] = false;
     });
@@ -172,7 +179,7 @@ export class Input {
       this.mouseDown = [false, false, false];
     });
     const md = (e: MouseEvent) => {
-      if (e.button > 2) return;
+      if (PHONE || e.button > 2) return;
       this.device = "kbm";
       // The first click only captures the pointer; it must not also throw a punch.
       if (this.wantLock && !this.locked && !this.lockBroken) {
@@ -397,7 +404,7 @@ export class Input {
     out.mouseX = this.mouseDX;
     out.mouseY = this.mouseDY;
     this.mouseDX = this.mouseDY = 0;
-    out.rateX = this.padLook.x;
+    out.rateX = this.padLook.x || this.turn;
     out.rateY = this.padLook.y;
     const k = (c: string) => this.down.has(c);
     out.keyX = (k("ArrowRight") ? 1 : 0) - (k("ArrowLeft") ? 1 : 0);
@@ -405,7 +412,13 @@ export class Input {
     return out;
   }
 
-  /** Scripted press for headless tests: the next poll() reports it. `player` 1 = P2 (2-player mode). */
+  /** Turn the camera by a drag of the thumb, in the same units as mouse travel. */
+  addLook(dx: number, dy: number) {
+    this.mouseDX += dx;
+    this.mouseDY += dy;
+  }
+
+  /** A press from the touch controls, or a scripted one for headless tests: the next poll() reports it. `player` 1 = P2 (2-player mode). */
   inject(name: ActionName, player = 0) {
     (player === 1 ? this.injected2 : this.injected).add(name);
   }

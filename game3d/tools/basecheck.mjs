@@ -282,6 +282,8 @@ check(trained.level === 2 && trained.loot === 70 && /LEVEL 2 OF 5/.test(trained.
 const poorBtn = await b.evalJs(`(() => { const b = document.querySelector('.bv [data-act="train"]'); return b ? { disabled: b.disabled, label: b.textContent } : { disabled: true, label: [...document.querySelectorAll(".bv .card .btn")].map((x) => x.textContent).join("|") }; })()`);
 check(poorBtn.disabled && /NEED 130 MORE GOLD/.test(poorBtn.label), "when it cannot be afforded the button says how much is missing", poorBtn.label);
 await b.evalJs(`document.querySelector('[data-act="batch"]').click(); 0`);
+// The card is drawn again on a later frame, which a busy machine can be slow to give.
+await b.waitFor(`/A batch of 10 archers is training/.test(document.querySelector(".bv .card").innerText)`, 5000);
 const started = await b.evalJs(`({ soldiers: map.profile.soldiers, convoy: map.convoy.soldiers, loot: map.profile.loot, batch: !!map.profile.batch, text: document.querySelector(".bv .card").innerText })`);
 check(started.soldiers === 30 && started.loot === 10 && started.batch && /A batch of 10 archers is training/.test(started.text) && /left/.test(started.text), "TRAIN 10 ARCHERS takes the gold at once and starts the clock; the soldiers are not there yet", `${started.soldiers} soldiers, gold ${started.loot}`);
 const busyBtn = await b.evalJs(`document.querySelector('.bv [data-act="batch"]')`);
@@ -410,20 +412,33 @@ await b.evalJs("map.base.close(); 0");
 await b.waitFor(`map.info().base.layer === "map" && !map.info().base.active`, 40000);
 
 // Trained archers clear a tier 1 cave sooner. Lofi stands still and the Cub is out of the fight; the volley is called for
-// the test as if the meter had filled, at the same pace for both levels, so the arrows' strength is what differs.
-const clearTime = async (level) => {
-  await b.goto(`${URL}/?cave=1&noauto&archers=6&archerlevel=${level}&mood=0`);
-  await b.waitFor("window.game?.ready && game.arena.ticks > 100", 120000);
-  await b.evalJs(`(() => { game.debug.god = true; game.debug.fakeLock = true; game.debug.speed = 8; const c = game.cub; c.x = c.px = 40; c.z = c.pz = 26; c.state = "down"; return true; })()`);
-  await b.evalJs(`(() => { let next = 0; window.__call = setInterval(() => { game.cub.state = "down"; game.cub.t = 0; const a = game.arena, e = a.enemies.find((x) => x.targetable); if (e && !a.bowmen.area && a.elapsed >= next) { next = a.elapsed + 6; game.player.lock = e; a.charge = 1; game.input.inject("volley"); } }, 20); return true; })()`);
-  await b.waitFor(`game.arena.state === "won" || game.arena.elapsed > 200`, 200000);
-  await b.evalJs(`clearInterval(window.__call)`);
-  return b.evalJs(`game.arena.state === "won" ? game.arena.elapsed : 999`);
-};
-const t1 = [await clearTime(1), await clearTime(1)];
-const t3 = [await clearTime(3), await clearTime(3)];
-const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-check(avg(t3) < avg(t1), "six level 3 archers clear a tier 1 cave sooner than six level 1 archers", `${avg(t3).toFixed(1)} s vs ${avg(t1).toFixed(1)} s`);
+// the test as if the meter had filled, at the same pace for both levels, so the arrows' strength is what differs. One fight
+// can take from 11 to 41 seconds by its dice alone, so the same 40 seeds are played at each level, in the simulation only.
+const clearTimes = await b.evalJs(`(async () => {
+  const { setupArena, startRun, Recorder } = await import("/src/sim/Replay.ts");
+  const { Arena } = await import("/src/world/Arena.ts");
+  const idle = { move: { x: 0, z: 0 }, stick: { x: 0, y: 0 }, light: false, heavy: false, dodge: false, toss: false, order: false, lock: false, confirm: false, pause: false, camera: false, any: false };
+  const clear = (level, seed) => {
+    const rec = new Recorder({ forward: () => ({ x: 1, z: 0 }), firstPerson: () => false });
+    rec.clear(seed);
+    const a = new Arena({ rumble() {} }, rec);
+    setupArena(a, { seed, tier: 1, soldiers: 6, level, power: null, mood: 0 });
+    startRun(a, seed);
+    let next = 0;
+    for (let n = 0; n < 12000 && a.state !== "won"; n++) {
+      a.player.hp = a.player.maxHp;
+      Object.assign(a.cub, { x: 40, px: 40, z: 26, pz: 26, state: "down", t: 0 });
+      const e = a.enemies.find((x) => x.targetable);
+      const volley = !!e && !a.bowmen.area && a.elapsed >= next;
+      if (volley) { next = a.elapsed + 6; a.player.lock = e; a.charge = 1; }
+      a.tick(rec.next({ ...idle, volley }));
+    }
+    return a.state === "won" ? a.elapsed : 999;
+  };
+  const mean = (level) => Array.from({ length: 40 }, (_, i) => clear(level, 1000 + i * 77)).reduce((x, y) => x + y, 0) / 40;
+  return { one: mean(1), three: mean(3) };
+})()`);
+check(clearTimes.three < clearTimes.one - 1 && clearTimes.one < 200, "six level 3 archers clear a tier 1 cave sooner than six level 1 archers, over 40 fights", `${clearTimes.three.toFixed(1)} s vs ${clearTimes.one.toFixed(1)} s`);
 
 // Morale in the cave: fine, thirsty and unhappy soldiers hit x1, x0.95 and x0.85, and the mood goes into the setup the replay is given.
 const hits = [];

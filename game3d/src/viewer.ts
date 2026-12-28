@@ -145,7 +145,7 @@ const v = new THREE.Vector3();
 function frame() {
   renderer.info.reset();
   level?.update(0, clock, camera);
-  renderer.render(scene, camera);
+  stage.draw(camera);
   for (const it of items) {
     if (!it.label) continue;
     v.set(it.cell.x, -0.05, it.cell.z + it.demo.size * 0.3).project(camera);

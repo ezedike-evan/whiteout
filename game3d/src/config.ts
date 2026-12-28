@@ -12,6 +12,7 @@ export const PX = 64;
 export const m = (px: number) => px / PX;
 
 /** Logical HUD / render size. The drawing buffer is 1280x720 by default (?hd = 1.5x). */
+/** The overlay's own pixels. The width grows on a phone held sideways (core/fit.ts); the height never changes. */
 export const VIEW = { w: 1280, h: 720 };
 /** Playable arena: 2880 x 1800 px in 2D. */
 export const ARENA = {
@@ -30,7 +31,7 @@ export const ARENA = {
 export const GROUND_SQUASH = 0.6;
 export const ELLIPSE_TO_CIRCLE = Math.sqrt(GROUND_SQUASH);
 
-export const FONT = '"Lilita One", system-ui, sans-serif';
+export const FONT = 'var(--game-font, "Lilita One"), system-ui, sans-serif';
 
 export const COLOR = {
   ink: 0x14182b,

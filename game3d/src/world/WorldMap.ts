@@ -2,6 +2,7 @@
 // read what it gathers, who holds it, and travel there: the truck lands at its gate.
 
 import type { PlaceState } from "../chain/territory";
+import { PHONE } from "../ui/touch/phone";
 import { CATS, KIND_ORDER, PLACES, RESOURCE, RESOURCE_NAMES, placeKey, type Kind } from "./catalogue";
 
 export interface WorldHost {
@@ -13,12 +14,15 @@ export interface WorldHost {
   read(key: string): Promise<PlaceState>;
   holders(): Promise<unknown>;
   mine(): string | null;
+  /** A pin was tapped, and the map was closed (Jarvis works beside it). */
+  picked?(name: string): void;
+  closed?(): void;
 }
 
 const LAT_TOP = 84;
 const LAT_BOT = -62;
 const CSS = `
-.wm { position:absolute; inset:0; z-index:16; display:grid; grid-template-columns:1fr 330px; background:#0d1124; font:400 17px/1.3 'Lilita One',system-ui; color:#f4f8ff; pointer-events:auto; }
+.wm { position:absolute; inset:0; z-index:16; display:grid; grid-template-columns:1fr 330px; background:#0d1124; font:400 17px/1.3 var(--game-font,"Lilita One"),system-ui; color:#f4f8ff; pointer-events:auto; }
 .wm[hidden] { display:none; }
 .wm canvas { width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
 .wm aside { overflow:auto; padding:14px 16px; background:#0d1124f7; border-left:3px solid #1b2244; }
@@ -52,7 +56,10 @@ export class WorldMap {
   private chosen = -1;
   private hover = -1;
   private drag: { x: number; y: number; moved: boolean } | null = null;
+  /** Fingers (or the mouse button) down on the map now. */
+  private readonly fingers = new Map<number, { x: number; y: number }>();
   private ready = false;
+  private aim: { to: string; note: string } | null = null;
 
   constructor(private host: WorldHost) {
     const style = document.createElement("style");
@@ -74,17 +81,93 @@ export class WorldMap {
   async open() {
     this.el.hidden = false;
     if (!this.ready) await this.build();
+    if (!this.isOpen) return;
     this.fit();
+    this.frameTrip();
     const at = PLACES.findIndex((p) => placeKey(p[0]) === this.host.current());
     if (this.chosen < 0) this.chosen = at;
     this.show();
     this.draw();
     void this.host.holders().then(() => this.draw());
-    (this.el.querySelector("input") as HTMLInputElement).focus();
+    // (Not on a phone: the keyboard would cover the map.)
+    if (!PHONE) (this.el.querySelector("input") as HTMLInputElement).focus();
   }
 
   close() {
     this.el.hidden = true;
+    this.fingers.clear();
+    this.drag = null;
+    this.host.closed?.();
+  }
+
+  /** Draw a way from where the player is to a place, with a word on what waits there. Null takes it off. */
+  trip(to: string | null, note = "") {
+    this.aim = to ? { to, note } : null;
+    if (!this.ready || !this.isOpen) return;
+    this.frameTrip();
+    this.draw();
+  }
+
+  /** Bring both ends of the trip into view. */
+  private frameTrip() {
+    const ends = this.tripEnds();
+    if (!ends) return;
+    const [a, b] = ends;
+    const v = this.view;
+    const [wide, high] = [Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])];
+    v.s = Math.max(v.s0 * 1.2, Math.min(v.s0 * 7, (v.w * 0.5) / Math.max(1, wide), (v.h * 0.4) / Math.max(1, high)));
+    v.ox = v.w / 2 - ((a[1] + b[1]) / 2 + 180) * v.s;
+    v.oy = v.h / 2 - (LAT_TOP - (a[2] + b[2]) / 2) * v.s;
+  }
+
+  private tripEnds() {
+    const at = (key: string) => PLACES.find((p) => placeKey(p[0]) === key);
+    const to = this.aim && at(this.aim.to);
+    const from = at(this.host.current());
+    return to && from ? ([from, to] as const) : null;
+  }
+
+  private drawTrip() {
+    const ends = this.tripEnds();
+    if (!ends) return;
+    const ctx = this.ctx;
+    const [x0, y0] = this.project(ends[0][1], ends[0][2]);
+    const [x1, y1] = this.project(ends[1][1], ends[1][2]);
+    const label = (x: number, y: number, name: string, note: string, below: boolean) => {
+      ctx.font = '600 17px "Barlow Condensed", system-ui, sans-serif';
+      const w = Math.max(ctx.measureText(name).width, ctx.measureText(note).width) + 22;
+      const h = note ? 44 : 28;
+      const left = Math.max(6, Math.min(this.view.w - w - 6, x - w / 2));
+      const top = below ? y + 20 : y - 20 - h;
+      ctx.fillStyle = "#0a0f1c";
+      ctx.beginPath();
+      ctx.roundRect(left, top, w, h, 9);
+      ctx.fill();
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "#eef3fb";
+      ctx.fillText(name, left + 11, top + 19);
+      ctx.fillStyle = "#b9c8e2";
+      if (note) ctx.fillText(note, left + 11, top + 37);
+    };
+    if (ends[0] !== ends[1]) {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 - Math.hypot(x1 - x0, y1 - y0) * 0.18, x1, y1);
+      ctx.lineCap = "round";
+      ctx.setLineDash([14, 11]);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#0a0f1c";
+      ctx.stroke();
+      ctx.setLineDash([]);
+      label(x0, y0, "You are here", ends[0][0], y0 >= y1);
+    }
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#c23b47";
+    ctx.beginPath();
+    ctx.arc(x1, y1, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    label(x1, y1, ends[1][0], this.aim!.note, y1 > y0);
   }
 
   /** Pick a place by name, as a click on its pin does. */
@@ -100,8 +183,8 @@ export class WorldMap {
   private async build() {
     const geo = (await import("./land.json")).default as { features: { geometry: { type: string; coordinates: any } }[] };
     this.land = geo.features.flatMap((f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates));
-    this.el.innerHTML = `<div style="position:relative;min-height:0"><canvas></canvas><button class="x" data-x>Back to the map (Esc)</button><div class="tip"></div><div class="count"></div></div>
-      <aside><h2>The world</h2><p>Every pin is a real place. Drag to move, scroll to zoom, click a pin. Gold ring: yours. Red ring: held by someone.</p>
+    this.el.innerHTML = `<div style="position:relative;min-height:0"><canvas></canvas><button class="x" data-x>${PHONE ? "Back" : "Back to the map (Esc)"}</button><div class="tip"></div><div class="count"></div></div>
+      <aside><h2>The world</h2><p>Every pin is a real place. ${PHONE ? "Drag to move, pinch to zoom, tap a pin." : "Drag to move, scroll to zoom, click a pin."} Gold ring: yours. Red ring: held by someone.</p>
       <input placeholder="Search: Nigeria, gold, lake..."><div class="chips"></div><div class="sel"></div></aside>`;
     this.canvas = this.el.querySelector("canvas")!;
     this.ctx = this.canvas.getContext("2d")!;
@@ -109,35 +192,58 @@ export class WorldMap {
     this.el.querySelector("input")!.addEventListener("input", (e) => ((this.query = (e.target as HTMLInputElement).value.trim().toLowerCase()), this.draw()));
     this.chips();
     const box = this.canvas.parentElement!;
-    box.addEventListener("pointerdown", (e) => (this.drag = { x: e.clientX, y: e.clientY, moved: false }));
-    box.addEventListener("pointermove", (e) => this.move(e));
+    // One finger (or the mouse) drags, two pinch. Only a touch that never moved picks a pin.
+    const fingers = this.fingers;
+    box.addEventListener("pointerdown", (e) => {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.drag = fingers.size === 1 ? { x: e.clientX, y: e.clientY, moved: false } : null;
+    });
+    box.addEventListener("pointermove", (e) => {
+      const f = fingers.get(e.pointerId);
+      if (f && fingers.size === 2) {
+        const o = [...fingers.values()].find((v) => v !== f)!;
+        const before = Math.hypot(f.x - o.x, f.y - o.y);
+        const r = this.canvas.getBoundingClientRect();
+        this.zoomAt((e.clientX + o.x) / 2 - r.left, (e.clientY + o.y) / 2 - r.top, Math.hypot(e.clientX - o.x, e.clientY - o.y) / Math.max(20, before));
+        f.x = e.clientX;
+        f.y = e.clientY;
+        return;
+      }
+      this.move(e);
+    });
     box.addEventListener("pointerup", (e) => {
-      if (this.drag && !this.drag.moved) {
+      if (this.drag && !this.drag.moved && e.target === this.canvas) {
         const r = this.canvas.getBoundingClientRect();
         const i = this.pick(e.clientX - r.left, e.clientY - r.top);
         if (i >= 0) {
-          this.chosen = i;
-          this.show();
-          this.draw();
+          this.choose(PLACES[i][0]);
+          this.host.picked?.(PLACES[i][0]);
         }
       }
-      this.drag = null;
     });
+    for (const t of ["pointerup", "pointercancel", "pointerleave"] as const)
+      box.addEventListener(t, (e) => {
+        fingers.delete(e.pointerId);
+        this.drag = null;
+      });
     box.addEventListener("wheel", (e) => {
       e.preventDefault();
       const r = this.canvas.getBoundingClientRect();
-      const v = this.view;
-      const mx = e.clientX - r.left;
-      const my = e.clientY - r.top;
-      const ns = Math.min(v.s0 * 14, Math.max(v.s0 * 0.8, v.s * (e.deltaY > 0 ? 0.88 : 1.14)));
-      const f = ns / v.s;
-      v.ox = mx - (mx - v.ox) * f;
-      v.oy = my - (my - v.oy) * f;
-      v.s = ns;
-      this.draw();
+      this.zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY > 0 ? 0.88 : 1.14);
     }, { passive: false });
     addEventListener("resize", () => this.isOpen && (this.fit(), this.draw()));
     this.ready = true;
+  }
+
+  /** Zoom by `k`, keeping the spot under the fingers where it is. */
+  private zoomAt(mx: number, my: number, k: number) {
+    const v = this.view;
+    const ns = Math.min(v.s0 * 14, Math.max(v.s0 * 0.8, v.s * k));
+    const f = ns / v.s;
+    v.ox = mx - (mx - v.ox) * f;
+    v.oy = my - (my - v.oy) * f;
+    v.s = ns;
+    this.draw();
   }
 
   private fit() {
@@ -227,10 +333,10 @@ export class WorldMap {
       ctx.strokeStyle = key === here ? "#ffd166" : "#14182b";
       ctx.stroke();
     });
-    if (this.chosen >= 0 && this.visible(this.chosen)) {
+    if (this.chosen >= 0 && this.visible(this.chosen) && !this.aim) {
       const p = PLACES[this.chosen];
       const [x, y] = this.project(p[1], p[2]);
-      ctx.font = `${Math.max(14, v.s * 3.2)}px "Lilita One"`;
+      ctx.font = `${Math.max(14, v.s * 3.2)}px ${getComputedStyle(this.el).getPropertyValue("--game-font") || '"Lilita One"'}`;
       ctx.textAlign = "center";
       ctx.lineWidth = 5;
       ctx.strokeStyle = "#14182b";
@@ -238,6 +344,7 @@ export class WorldMap {
       ctx.fillStyle = "#ffd166";
       ctx.fillText(p[0], x, y - r * 2.4);
     }
+    this.drawTrip();
     this.el.querySelector<HTMLElement>(".count")!.textContent = `${PLACES.filter((_, i) => this.visible(i)).length} of ${PLACES.length} places`;
   }
 
@@ -251,7 +358,7 @@ export class WorldMap {
 
   private pick(mx: number, my: number) {
     let best = -1;
-    let bd = Math.max(12, this.view.s * 2.4) ** 2;
+    let bd = Math.max(PHONE ? 24 : 12, this.view.s * 2.4) ** 2;
     PLACES.forEach((p, i) => {
       if (!this.visible(i)) return;
       const [x, y] = this.project(p[1], p[2]);
@@ -264,7 +371,7 @@ export class WorldMap {
   private move(e: PointerEvent) {
     const r = this.canvas.getBoundingClientRect();
     if (this.drag) {
-      if (Math.abs(e.clientX - this.drag.x) + Math.abs(e.clientY - this.drag.y) > 3) this.drag.moved = true;
+      if (Math.abs(e.clientX - this.drag.x) + Math.abs(e.clientY - this.drag.y) > (PHONE ? 8 : 3)) this.drag.moved = true;
       if (this.drag.moved) {
         this.view.ox += e.clientX - this.drag.x;
         this.view.oy += e.clientY - this.drag.y;

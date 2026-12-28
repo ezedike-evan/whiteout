@@ -10,9 +10,13 @@
     "preview": "vite preview --port 5200 --strictPort"
   },
   "dependencies": {
+    "@fontsource/barlow-condensed": "6.0.0",
     "@fontsource/lilita-one": "^5.3.0",
-    "@mysten/sui": "^3.1.2",
+    "@mysten-incubation/memwal": "0.1.15",
+    "@mysten/seal": "2.0.6",
+    "@mysten/sui": "^3.2.0",
     "@mysten/wallet-standard": "^0.22.5",
+    "@netlify/blobs": "^11.1.15",
     "three": "^0.187.0"
   },
   "devDependencies": {

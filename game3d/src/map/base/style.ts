@@ -8,7 +8,7 @@ export const CSS = `
 .bv { --night:#0d1124; --navy:#14182b; --deep:#1b2244; --line:#3a4673; --gold:#ffd166; --snow:#f4f8ff; --mist:#bfd3f3; --ice:#8fd3ff; --r:12px;
   position:fixed; z-index:15; left:0; top:0; width:100vw; height:100vh; pointer-events:none; color:var(--snow); font:600 15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; letter-spacing:0; }
 .bv * { box-sizing:border-box; }
-.bv .game, .bv .btn, .bv .big, .bv h2 { font-family:"Lilita One",system-ui,sans-serif; font-weight:400; letter-spacing:.03em; }
+.bv .game, .bv .btn, .bv .big, .bv h2 { font-family:var(--game-font,"Lilita One"),system-ui,sans-serif; font-weight:400; letter-spacing:.03em; }
 .bv button { font:inherit; color:inherit; cursor:pointer; }
 .bv :focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
 .bv .in { transition:opacity .45s cubic-bezier(.16,1,.3,1), transform .5s cubic-bezier(.16,1,.3,1), visibility 0s; }
@@ -20,7 +20,7 @@ export const CSS = `
 
 /* Gold, cash and gems */
 .bv .chips { position:absolute; left:14px; top:12px; display:flex; gap:8px; pointer-events:none; }
-.bv .chip { display:inline-flex; align-items:center; gap:8px; min-height:38px; padding:0 14px; border-radius:var(--r); background:rgb(13 17 36 / .86); border:2px solid var(--night); box-shadow:0 4px 0 var(--night); font:400 20px "Lilita One",system-ui,sans-serif; letter-spacing:.03em; white-space:nowrap; }
+.bv .chip { display:inline-flex; align-items:center; gap:8px; min-height:38px; padding:0 14px; border-radius:var(--r); background:rgb(13 17 36 / .86); border:2px solid var(--night); box-shadow:0 4px 0 var(--night); font:400 20px var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; white-space:nowrap; }
 .bv .chip .ico { width:14px; height:14px; border-radius:50%; background:var(--gold); box-shadow:inset 0 -3px 0 rgb(0 0 0 / .2); flex:none; }
 .bv .chip.cash .ico { border-radius:3px; width:17px; height:11px; background:var(--mist); }
 .bv .chip.gems .ico { border-radius:2px; background:var(--ice); transform:rotate(45deg) scale(.82); }
@@ -37,7 +37,7 @@ export const CSS = `
 
 /* The places bar */
 .bv .bar { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); display:flex; gap:6px; max-width:calc(100% - 20px); padding:7px; border-radius:16px; background:rgb(13 17 36 / .88); border:2px solid var(--night); box-shadow:0 6px 0 var(--night); pointer-events:auto; }
-.bv .bar button { min-height:40px; padding:0 11px; border-radius:var(--r); border:2px solid var(--line); background:transparent; color:var(--mist); font:400 16px "Lilita One",system-ui,sans-serif; letter-spacing:.03em; white-space:nowrap; transition:transform .12s, border-color .2s, color .2s, background .2s; }
+.bv .bar button { min-height:40px; padding:0 11px; border-radius:var(--r); border:2px solid var(--line); background:transparent; color:var(--mist); font:400 16px var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; white-space:nowrap; transition:transform .12s, border-color .2s, color .2s, background .2s; }
 .bv .bar button em { font:700 11px system-ui,sans-serif; font-style:normal; color:#8d9bc4; margin-right:6px; letter-spacing:0; }
 .bv .bar button:hover { border-color:var(--gold); color:var(--snow); }
 .bv .bar button:active { transform:translateY(2px); }
@@ -48,7 +48,7 @@ export const CSS = `
 
 /* Tags that ride on things in the world */
 .bv .tags { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
-.bv .tag { position:absolute; left:0; top:0; translate:-50% -50%; padding:3px 10px; border-radius:10px; background:rgb(13 17 36 / .88); border:2px solid var(--night); color:var(--snow); font:400 16px/1.25 "Lilita One",system-ui,sans-serif; letter-spacing:.03em; white-space:nowrap; box-shadow:0 3px 0 var(--night); text-align:center; will-change:transform; }
+.bv .tag { position:absolute; left:0; top:0; translate:-50% -50%; padding:3px 10px; border-radius:10px; background:rgb(13 17 36 / .88); border:2px solid var(--night); color:var(--snow); font:400 16px/1.25 var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; white-space:nowrap; box-shadow:0 3px 0 var(--night); text-align:center; will-change:transform; }
 .bv .tag small { display:block; font:600 12px system-ui,sans-serif; color:var(--mist); letter-spacing:0; }
 .bv .tag.gold { color:var(--gold); }
 .bv .tag.dim { color:#8d9bc4; border-style:dashed; border-color:var(--line); }
@@ -69,7 +69,7 @@ export const CSS = `
 .bv .card .stats, .bv .card .powers { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:12px 0; }
 .bv .card .stat { padding:8px 10px; border-radius:var(--r); background:#151b38; }
 .bv .card .stat span { display:block; font:600 12px/1.3 system-ui,sans-serif; color:#9fb0d4; letter-spacing:0; }
-.bv .card .stat strong { font:400 22px "Lilita One",system-ui,sans-serif; letter-spacing:.03em; display:block; }
+.bv .card .stat strong { font:400 22px var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; display:block; }
 .bv .card .powers .stat strong { font-size:17px; }
 .bv .card .stat.mine { background:#2a2f4f; box-shadow:inset 0 0 0 2px var(--gold); }
 .bv .card .runs { list-style:none; display:grid; gap:6px; margin:8px 0 4px; padding:0; }
@@ -80,7 +80,7 @@ export const CSS = `
 .bv .card .close:hover { color:var(--snow); }
 .bv .card code { font:600 13px/1.5 ui-monospace,monospace; color:var(--snow); word-break:break-all; user-select:all; }
 .bv .card .row { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
-.bv .card .act, .bv .card .alt { padding:0 16px; min-height:44px; border-radius:var(--r); font:400 18px "Lilita One",system-ui,sans-serif; letter-spacing:.03em; transition:transform .12s, box-shadow .12s, filter .2s; }
+.bv .card .act, .bv .card .alt { padding:0 16px; min-height:44px; border-radius:var(--r); font:400 18px var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; transition:transform .12s, box-shadow .12s, filter .2s; }
 .bv .card .act { border:2px solid var(--night); background:var(--gold); color:var(--navy); box-shadow:0 5px 0 var(--night); }
 .bv .card .act:hover:not(:disabled) { filter:brightness(1.08); }
 .bv .card .act:active:not(:disabled) { transform:translateY(4px); box-shadow:0 1px 0 var(--night); }
@@ -88,14 +88,14 @@ export const CSS = `
 .bv .card .alt:hover:not(:disabled) { border-color:var(--gold); }
 .bv .card .act:disabled, .bv .card .alt:disabled { filter:saturate(.3) brightness(.8); cursor:default; }
 .bv .card .tabs { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 2px; }
-.bv .card .tabs button { min-height:32px; padding:0 10px; border-radius:10px; border:2px solid var(--line); background:transparent; color:var(--mist); font:400 15px "Lilita One",system-ui,sans-serif; letter-spacing:.03em; }
+.bv .card .tabs button { min-height:32px; padding:0 10px; border-radius:10px; border:2px solid var(--line); background:transparent; color:var(--mist); font:400 15px var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; }
 .bv .card .tabs button[aria-pressed="true"] { background:var(--gold); border-color:var(--gold); color:var(--navy); }
 .bv .card .tabs button.soon { color:#8d9bc4; border-style:dashed; }
 .bv .card .tabs button.soon[aria-pressed="true"] { color:var(--navy); border-style:solid; }
 .bv .card .prog { height:14px; border-radius:8px; background:#151b38; border:2px solid var(--night); overflow:hidden; margin:6px 0 4px; }
 .bv .card .prog i { display:block; height:100%; width:0; background:var(--gold); border-radius:6px; }
 .bv .card .row2 { display:flex; justify-content:space-between; font:600 13px system-ui,sans-serif; color:var(--mist); letter-spacing:0; }
-.bv .card .quote { font:400 22px/1.2 "Lilita One",system-ui,sans-serif; letter-spacing:.03em; color:var(--snow); margin:8px 0; }
+.bv .card .quote { font:400 22px/1.2 var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; color:var(--snow); margin:8px 0; }
 .bv .card .quote b { color:var(--gold); font-weight:400; }
 .bv .card .kick { font:700 12px system-ui,sans-serif; color:var(--gold); letter-spacing:.08em; text-transform:uppercase; margin-top:10px; }
 .bv .card .sw { display:flex; align-items:center; gap:10px; margin:12px 0 4px; padding:8px 10px; border-radius:var(--r); background:#151b38; cursor:pointer; user-select:none; }
@@ -116,12 +116,12 @@ export const CSS = `
 .bv .card .bank.cash span.d { border-radius:3px; background:var(--mist); }
 .bv .card .bank.gems span.d { border-radius:2px; background:var(--ice); transform:rotate(45deg) scale(.85); }
 .bv .card .bank.locked span.d { background:#46517f; }
-.bv .card .bank b { font:400 20px "Lilita One",system-ui,sans-serif; letter-spacing:.03em; }
+.bv .card .bank b { font:400 20px var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; }
 .bv .card .bank em { font:600 12px system-ui,sans-serif; font-style:normal; color:#9fb0d4; letter-spacing:0; display:block; }
 
 /* Where is the base: a pill that points at it, and turns into an arrow on the edge of the picture when it is out of view */
 .bv .ptr { position:absolute; left:0; top:0; display:grid; justify-items:center; gap:4px; will-change:transform; transition:opacity .3s; pointer-events:none; }
-.bv .ptr b { font:400 20px "Lilita One",system-ui,sans-serif; letter-spacing:.03em; padding:4px 12px; border-radius:var(--r); background:var(--gold); color:var(--navy); border:2px solid var(--night); box-shadow:0 4px 0 var(--night); white-space:nowrap; }
+.bv .ptr b { font:400 20px var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; padding:4px 12px; border-radius:var(--r); background:var(--gold); color:var(--navy); border:2px solid var(--night); box-shadow:0 4px 0 var(--night); white-space:nowrap; }
 .bv .ptr i { display:block; width:0; height:0; border-left:11px solid transparent; border-right:11px solid transparent; border-top:16px solid var(--gold); filter:drop-shadow(0 3px 0 var(--night)); }
 .bv .ptr.edge { transform-origin:0 0; }
 .bv .ptr.hide { opacity:0; }

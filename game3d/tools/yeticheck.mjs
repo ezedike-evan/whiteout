@@ -25,6 +25,7 @@ const check = (ok, what, detail = "") => {
 
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error" });
 const { yetisOf, yetiMessage } = await vite.ssrLoadModule("/src/chain/yetis.ts");
+const { RULES } = await vite.ssrLoadModule("/src/sim/Replay.ts");
 const mainnet = new SuiGrpcClient({ network: "mainnet", baseUrl: "https://fullnode.mainnet.sui.io:443" });
 const held = await yetisOf(mainnet, HOLDER);
 check(held.length > 0, "a holder's Yetis are found inside their kiosks", held.map((y) => `#${y.number}`).join(" "));
@@ -45,6 +46,7 @@ await b.evalJs("localStorage.clear(); sessionStorage.clear(); 0");
 await b.goto(`${URL}/?map&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
 await b.evalJs("map.base.open('commander', true), true");
+await room("document.querySelector('.bv [data-cmd=create]')");
 await press('[data-cmd="create"]');
 await room("document.querySelector('[data-cmd=yeti]')");
 const player = await b.evalJs("JSON.parse(localStorage.getItem('whiteout.account')).address");
@@ -88,7 +90,7 @@ const post = async (yeti) => {
   const r = await fetch(`${URL}/api/record`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ address: player, save: "", yeti, run: { rules: 1, setup: { seed: 1, tier: 1, soldiers: 30, level: 1, power: c.power }, inputs: "" } }),
+    body: JSON.stringify({ address: player, save: "", yeti, run: { rules: RULES, setup: { seed: 1, tier: 1, soldiers: 30, level: 1, power: c.power }, inputs: "" } }),
   });
   return { status: r.status, ...(await r.json()) };
 };

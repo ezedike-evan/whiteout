@@ -3,6 +3,7 @@
 
 import * as THREE from "three";
 import { loadSiegeRun, clearSiegeRun, saveSiege } from "../../chain/siege";
+import type { JarvisOffer } from "../../chain/jarvisRules";
 import type { BaseState, PlaceState } from "../../chain/territory";
 import { ACCOUNT_EVENT, DEPLOYMENT, loadAccount } from "../../chain/config";
 import { GUARDS, garrisonOf, siegeSeed, soldiersOf, WARRIORS } from "../../sim/Siege";
@@ -11,14 +12,16 @@ import { CATS, PLACES, RESOURCE, RESOURCE_NAMES, placeKey, upgradeResource, work
 import { upgradeCost, WARRIOR_COST, WORKER_COST } from "../../world/costs";
 import { WorldMap } from "../../world/WorldMap";
 import type { Profile } from "../../sim/Economy";
+import { PHONE } from "../../ui/touch/phone";
 import { Room } from "../Room";
 import { ClanCard } from "./ClanCard";
-import { placeModel } from "./PlaceModel";
+import { PLACE_SCALE, placeModel } from "./PlaceModel";
 import { findSites, SITE_KEEP_OUT, type PlaceKey, type Site, type SiteLand } from "./sites";
 
 const chain = () => import("../../chain/territory");
 /** How close the lead truck must be to a place to open its card. */
 const REACH = 28;
+const UP = new THREE.Vector3(0, 1, 0);
 /** A march may be fought for this long; the fight itself needs a little of it. */
 const REFRESH_MS = 20_000;
 const BY_KEY = new Map<string, WorldPlace>(PLACES.map((p) => [placeKey(p[0]), p]));
@@ -27,10 +30,10 @@ export const FIRST_PLACE = placeKey("Erin-Ijesha Falls");
 const resName = (n: number) => RESOURCE_NAMES[n] ?? `resource ${n}`;
 
 const CSS = `
-.pl-sign { position:absolute; left:0; top:0; transform:translate(-50%,-100%); padding:8px 16px; border-radius:14px; background:rgba(13,17,36,.86); border:3px solid #ffd166; color:#f4f8ff; text-align:center; white-space:nowrap; pointer-events:none; font:400 18px/1.25 'Lilita One',system-ui; text-shadow:0 2px 0 #14182b; }
+.pl-sign { position:absolute; left:0; top:0; transform:translate(-50%,-100%); padding:8px 16px; border-radius:14px; background:rgba(13,17,36,.86); border:3px solid #ffd166; color:#f4f8ff; text-align:center; white-space:nowrap; pointer-events:none; font:400 18px/1.25 var(--game-font,"Lilita One"),system-ui; text-shadow:0 2px 0 #14182b; }
 .pl-sign b { font-weight:400; color:#ffd166; } .pl-sign small { display:block; font-size:14px; color:#bfd3f3; }
-.pl-prompt { position:absolute; left:50%; bottom:92px; transform:translateX(-50%); padding:12px 22px; border-radius:14px; background:rgba(13,17,36,.86); border:3px solid #ffd166; color:#f4f8ff; font:400 20px/1.2 'Lilita One',system-ui; cursor:pointer; pointer-events:auto; }
-.pl-card { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(440px,calc(100vw - 32px)); max-height:86vh; overflow:auto; box-sizing:border-box; padding:18px 20px; border-radius:16px; background:rgba(13,17,36,.95); border:3px solid #ffd166; color:#f4f8ff; pointer-events:auto; font:400 19px/1.3 'Lilita One',system-ui; z-index:15; }
+.pl-prompt { position:absolute; left:50%; bottom:92px; transform:translateX(-50%); padding:12px 22px; border-radius:14px; background:rgba(13,17,36,.86); border:3px solid #ffd166; color:#f4f8ff; font:400 20px/1.2 var(--game-font,"Lilita One"),system-ui; cursor:pointer; pointer-events:auto; }
+.pl-card { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(440px,calc(100vw - 32px)); max-height:86vh; overflow:auto; box-sizing:border-box; padding:18px 20px; border-radius:16px; background:rgba(13,17,36,.95); border:3px solid #ffd166; color:#f4f8ff; pointer-events:auto; font:400 19px/1.3 var(--game-font,"Lilita One"),system-ui; z-index:15; }
 .pl-card h2 { margin:0 0 4px; font:inherit; font-size:26px; color:#ffd166; }
 .pl-card p { margin:6px 0; font:600 14px/1.45 system-ui,sans-serif; color:#bfd3f3; }
 .pl-card .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
@@ -56,6 +59,9 @@ export interface PlacesHost {
   fight(): void;
   /** Put a place on the stage and drive the truck to its gate. */
   travel(key: string): void;
+  /** The world map: a pin was tapped, and it was closed. */
+  picked(name: string): void;
+  worldClosed(): void;
 }
 
 class Card extends Room {
@@ -133,6 +139,8 @@ export class Places {
       read: async (k) => (await chain()).readPlace(k),
       holders: () => this.loadHolders(),
       mine: () => loadAccount()?.address ?? null,
+      picked: (name) => host.picked(name),
+      closed: () => host.worldClosed(),
     });
     window.addEventListener(ACCOUNT_EVENT, () => void this.refresh());
   }
@@ -167,11 +175,17 @@ export class Places {
     const id = `${this.current[3]}:${held}:${level}`;
     if (this.model?.id === id) return;
     this.model?.group.removeFromParent();
-    const group = placeModel(this.current[3], held, level);
+    const group = placeModel(this.current[3], held, level, (x, z, out) => {
+      const [c, n] = [Math.cos(s.yaw), Math.sin(s.yaw)];
+      this.land.colorAt?.(s.x + x * c + z * n, s.z - x * n + z * c, 0, UP, out);
+    });
     // Stand on the lowest ground around, so no side hangs in the air.
     let low = this.land.heightAt(s.x, s.z);
+    let high = low;
     for (let k = 0; k < 8; k++) low = Math.min(low, this.land.heightAt(s.x + Math.cos((k / 8) * Math.PI * 2) * 8, s.z + Math.sin((k / 8) * Math.PI * 2) * 8));
-    group.position.set(s.x, low - 0.1, s.z);
+    // A place with its own mound stands just clear of the highest ground instead: water lies flat on it.
+    for (let k = 0; k < 32; k++) high = Math.max(high, this.land.heightAt(s.x + Math.cos(k * 0.785) * (k % 4) * 4.4, s.z + Math.sin(k * 0.785) * (k % 4) * 4.4));
+    group.position.set(s.x, PLACE_SCALE > 1 ? high + 0.12 : low - 0.1, s.z);
     group.rotation.y = s.yaw;
     this.host.scene.add(group);
     this.model = { group, id };
@@ -185,9 +199,11 @@ export class Places {
   /** The rock and works at the back of each place stop a truck. */
   obstacles(x: number, z: number, r: number, out: number[]) {
     for (const s of this.sites) {
-      const cx = s.x - Math.sin(s.yaw) * 3;
-      const cz = s.z - Math.cos(s.yaw) * 3;
-      if (Math.hypot(cx - x, cz - z) < r + 9) out.push(cx, cz, 9);
+      const back = 3 * PLACE_SCALE;
+      const wide = PLACE_SCALE > 1 ? 14 : 9;
+      const cx = s.x - Math.sin(s.yaw) * back;
+      const cz = s.z - Math.cos(s.yaw) * back;
+      if (Math.hypot(cx - x, cz - z) < r + wide) out.push(cx, cz, wide);
     }
   }
 
@@ -270,18 +286,18 @@ export class Places {
       const d = Math.hypot(s.x - truck.x, s.z - truck.z);
       model.visible = Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 520;
       if (d < REACH) this.near = s;
-      v.set(s.x, model.position.y + 13, s.z).project(camera);
+      v.set(s.x, model.position.y + 13 * PLACE_SCALE, s.z).project(camera);
       const on = show && !this.isOpen && v.z < 1 && Math.abs(v.x) < 1.05 && v.y > -1 && d < 900;
       sign.hidden = !on;
       if (!on) continue;
       const w = sign.parentElement!.clientWidth;
       const h = sign.parentElement!.clientHeight;
       sign.style.left = `${((v.x + 1) / 2) * w}px`;
-      sign.style.top = `${Math.max(sign.offsetHeight + 8, ((1 - v.y) / 2) * h)}px`;
+      sign.style.top = `${Math.max(sign.offsetHeight + (PHONE ? 66 : 8), ((1 - v.y) / 2) * h)}px`;
       sign.style.opacity = d > 260 ? "0.75" : "1";
     }
     this.prompt.hidden = !show || !this.canOpen;
-    if (!this.prompt.hidden) this.prompt.textContent = `ENTER · ${this.near!.name}`;
+    if (!this.prompt.hidden) this.prompt.textContent = PHONE ? `Open ${this.near!.name}` : `ENTER · ${this.near!.name}`;
     if (show && Date.now() - this.readAt > REFRESH_MS && !document.hidden) void this.refresh();
     // A finished fight is waiting to be reported: put its place on the stage and show its card once.
     const run = loadSiegeRun();
@@ -321,6 +337,24 @@ export class Places {
   openWorld() {
     this.host.halt();
     this.world.open();
+  }
+
+  /** Do what Jarvis offered and the player agreed to: the same calls the buttons on the card make. */
+  async carryOut(o: JarvisOffer, step: (text: string) => void): Promise<string> {
+    const a = this.account();
+    const c = await chain();
+    const n = o.force.reduce((x, y) => x + y, 0);
+    const name = BY_KEY.get(o.key)?.[0] ?? "the place";
+    step("Confirm with your fingerprint");
+    await c.act(a, o.action, { place: o.place, force: o.force });
+    if (o.action === "march") {
+      step("They are at the gate. The fight is opening");
+      await this.startFight(await c.readPlace(o.key));
+      return `${n} warriors marched on ${name}.`;
+    }
+    this.reading = null;
+    void this.refresh();
+    return o.action === "withdraw" ? `${n} warriors are home from ${name}.` : `${n} warriors are on the walls of ${name}.`;
   }
 
   private account() {
@@ -376,7 +410,7 @@ export class Places {
       const run = loadSiegeRun();
       const mine = !!a && p.holder === a.address;
       const b = this.base;
-      if (!a) html += `<p>Sign in with the panel at the top right to fight for it.</p>`;
+      if (!a) html += `<p>${PHONE ? "Close this and tap Sign in, at the top right, to fight for it." : "Sign in with the panel at the top right to fight for it."}</p>`;
       else if (!b) {
         html += `<p>You need a base on chain first. It comes with 30 archers and 100 gold. Where in the world is it?</p><div class="row"><input id="region" style="width:210px" maxlength="60" placeholder="Your city or region" value="${esc(this.region)}">${button("create", "Set up my base", true)}</div>`;
         actions.create = () => this.doing("Setting up your base. Check your device...", (c) => c.act(a, "create", { name: (this.el.querySelector<HTMLInputElement>("#region")?.value ?? this.region).trim().slice(0, 60) }));
@@ -385,21 +419,27 @@ export class Places {
         const workersHome = [0, 1, 2].map((r) => b.workers[workerKind(w[3], r)] ?? 0);
         const money = Object.entries(b.resources).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${resName(Number(k))}`).join(", ") || "nothing";
         html += `<p>At home: ${named(home)}${workersHome.some(Boolean) ? ` · workers: ${crew(workersHome)}` : ""} · ${money}</p>`;
-        const march = p.march;
-        const ours = march?.attacker === a.address;
-        if (run?.place === p.id && ours) {
+        const ours = p.march?.attacker === a.address;
+        const over = !!p.march && Date.now() > p.march.expiresAt;
+        // A march someone else left unfinished no longer holds anyone up: the server ends it with the next action here.
+        const march = over && !ours ? null : p.march;
+        if (run?.place === p.id && ours && !over) {
           html += `<p>Your fight is done. Report it: the server replays it and the chain decides.</p><div class="row">${button("report", "Report the fight", true)}</div>`;
           actions.report = () =>
             this.doing("Replaying your fight. Check your device...", async (c) => {
               await c.report(a, run, this.host.profile().commander?.yeti);
               clearSiegeRun();
             });
-        } else if (march && ours && Date.now() < march.expiresAt) {
+        } else if (march && ours && !over) {
           html += `<p>Your warriors (${named(march.force)}) are at the gate.</p><div class="row">${button("fight", "Fight", true)}</div>`;
           actions.fight = () => void this.card.step("Forming up...", () => this.startFight(p));
-        } else if (march && Date.now() > march.expiresAt && ours) {
+        } else if (march && ours) {
           html += `<p>That march ran out of time. Half are lost; bring the rest home.</p><div class="row">${button("expire", "Bring them home", true)}</div>`;
-          actions.expire = () => this.doing("Calling them back. Check your device...", (c) => c.act(a, "expire", { place: p.id }));
+          actions.expire = () =>
+            this.doing("Calling them back. Check your device...", async (c) => {
+              await c.act(a, "expire", { place: p.id });
+              clearSiegeRun();
+            });
         } else if (march) html += `<p>It is under attack right now. Try again in a few minutes.</p>`;
         else if (mine) {
           const room = () => Math.max(0, 100 * p.level - sum(p.staff));
@@ -442,7 +482,7 @@ export class Places {
         }
       }
     }
-    html += `${this.card.foot()}<div class="row">${button("close", "Close (Esc)")}</div>`;
+    html += `${this.card.foot()}<div class="row">${button("close", PHONE ? "Close" : "Close (Esc)")}</div>`;
     this.el.innerHTML = html;
     this.el.onkeydown = (e) => e.stopPropagation();
     for (const [cmd, fn] of Object.entries(actions)) this.el.querySelector(`[data-cmd="${cmd}"]`)?.addEventListener("click", fn);
@@ -479,6 +519,8 @@ export class Places {
       return;
     }
     const commander = this.host.profile().commander;
+    // A fight kept from an earlier march here must not be offered as this one's report.
+    clearSiegeRun();
     saveSiege({ place: p.id, setup: { seed: await siegeSeed(p.id, p.marches), tier: 3, soldiers, level: 1, power: commander?.power ?? null, mood: 0, garrison } });
     this.shownRun = false;
     this.host.fight();

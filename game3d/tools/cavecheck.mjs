@@ -40,7 +40,7 @@ for (const t of [1, 2, 3, 4, 5]) {
     enemies: game.enemies.length,
     hp: game.enemies.map((e) => e.maxHp),
     hud: document.body.innerText.match(/WAVE \\d+\\/\\d+/)?.[0] ?? "",
-    ambient: game.stage.ambient.color.getHex(),
+    ambient: (game.stage.scene.getObjectByName("sky-light") ?? game.stage.ambient).color.getHex(),
     fog: game.stage.scene.fog.color.getHex(),
   })`);
   tiers.push({ t, early, ...s });
@@ -90,7 +90,12 @@ check(lost.state === "lost" && lost.r.result === "lost" && lost.r.loot === 0, "l
 // 4. The whole round trip: drive to a cave on the map, go in, win, and come back to a map where it has sunk.
 await b.goto(`${URL}/?map&noprofile&noauto&clean`);
 await b.waitFor("window.map?.ready", 120000);
-await b.evalJs(`(() => { const o = map.outposts.list.slice().sort((a, c) => c.tier - a.tier).find((c) => c.tier <= 2) ?? map.outposts.list[0]; map.goToOutpost(o.id); })()`);
+// goToOutpost drops the convoy 38 m in front of the mouth, wherever that is: take a cave with no trees around that spot.
+await b.evalJs(`(() => {
+  const clear = (o) => [30, 38, 48, 58].every((d) => { const near = []; map.env.obstacles(o.x - Math.sin(o.yaw) * d, o.z - Math.cos(o.yaw) * d, 6, near); return !near.length; });
+  const easy = map.outposts.list.filter((c) => c.tier <= 2).sort((a, c) => c.tier - a.tier);
+  map.goToOutpost((easy.find(clear) ?? easy[0] ?? map.outposts.list[0]).id);
+})()`);
 await wait(300);
 await b.evalJs("map.lockCave()");
 let arrived = false;

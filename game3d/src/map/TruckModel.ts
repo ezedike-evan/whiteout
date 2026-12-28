@@ -6,7 +6,9 @@
 import * as THREE from "three";
 import { COLOR } from "../config";
 import { G, staticMesh, type StaticPart } from "../render/toon";
+import { CINE } from "../render/look";
 import { TRUCK } from "../sim/Truck";
+import { cineBody, cineCab, cinePlow, cineWheel } from "./cineTruck";
 
 export const WHEEL = { radius: 0.64, width: 0.58 };
 /** Wheel centers relative to the truck center: [x, z]. Front wheels (z < 0) steer. */
@@ -23,6 +25,7 @@ const STEEL = 0x39467a;
 const TIRE = 0x1b2038;
 
 function bodyParts(): StaticPart[] {
+  if (CINE) return cineBody(TRUCK.wheelbase / 2);
   return [
     // Frame and floor.
     { geo: G.box(2.2, 0.4, 5.3), color: STEEL, pos: [0, 0.82, 0] },
@@ -57,6 +60,7 @@ function bodyParts(): StaticPart[] {
 }
 
 function cabParts(): StaticPart[] {
+  if (CINE) return cineCab();
   return [
     { geo: G.box(2.15, 1.25, 1.9), color: BLUE, pos: [0, 2.25, 0.05] },
     // Roof.
@@ -73,6 +77,7 @@ function cabParts(): StaticPart[] {
 }
 
 function plowParts(): StaticPart[] {
+  if (CINE) return cinePlow();
   return [
     { geo: G.box(2.7, 0.8, 0.16), color: COLOR.gold, pos: [0, 0.78, -3.0], rot: [0.25, 0, 0] },
     { geo: G.box(0.14, 0.14, 0.7), color: STEEL, pos: [-0.8, 0.8, -2.85] },
@@ -82,6 +87,7 @@ function plowParts(): StaticPart[] {
 
 /** One wheel: a fat tire with lugs around it and a pale hub. Spins about its x axis. */
 function wheelParts(): StaticPart[] {
+  if (CINE) return cineWheel(WHEEL.radius, WHEEL.width);
   const parts: StaticPart[] = [
     { geo: G.cyl(WHEEL.radius, WHEEL.radius, WHEEL.width, 14), color: TIRE, rot: [0, 0, Math.PI / 2] },
     { geo: G.cyl(0.34, 0.34, WHEEL.width + 0.08, 10), color: 0xbfe6ff, rot: [0, 0, Math.PI / 2], outline: false },

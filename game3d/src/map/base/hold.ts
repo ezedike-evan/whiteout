@@ -12,6 +12,7 @@ import { PIECES } from "../SceneryParts";
 import { soldierParts, bowParts, arrowParts } from "../../render/BowmenRender";
 import { POWERS } from "../../sim/Commander";
 import { COLOR } from "../../config";
+import { CINE } from "../../render/look";
 import { placeModel } from "../../render/models/types";
 import { demo as cubDemo } from "../../render/models/cub";
 import { HATCH } from "./layout";
@@ -86,7 +87,8 @@ export class Hold {
   private gy: number;
   private s!: Snap;
   private prev = { level: -1, gold: -1, cash: -1, gems: -1, log: "", cmd: -2, trucks: -1 };
-  private disc = new THREE.CircleGeometry(1, 28);
+  // In the cine look light falls off over several rings; one ring fades in a straight line and shows its edge.
+  private disc: THREE.BufferGeometry = CINE ? new THREE.RingGeometry(0, 1, 28, 9) : new THREE.CircleGeometry(1, 28);
   private mat4 = new THREE.Matrix4();
   private quat = new THREE.Quaternion();
   private qa = new THREE.Quaternion();
@@ -164,10 +166,19 @@ export class Hold {
     if (!(disc.getAttribute("color"))) {
       const n = disc.getAttribute("position").count;
       const a = new Float32Array(n * 4).fill(1);
-      for (let i = 1; i < n; i++) a[i * 4 + 3] = 0;
+      const at = disc.getAttribute("position");
+      for (let i = CINE ? 0 : 1; i < n; i++) a[i * 4 + 3] = CINE ? (1 - Math.min(1, Math.hypot(at.getX(i), at.getY(i)))) ** 2.4 : 0;
       disc.setAttribute("color", new THREE.BufferAttribute(a, 4));
     }
-    const m = new THREE.Mesh(disc, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, vertexColors: true }));
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, vertexColors: true });
+    if (CINE) {
+      // Lamplight adds to the wall behind it, is closer to white than the ember orange, and reaches further.
+      mat.blending = THREE.AdditiveBlending;
+      if (color === C.ember) mat.color.set(0xffa050);
+      op *= 3.4;
+      r *= 1.7;
+    }
+    const m = new THREE.Mesh(disc, mat);
     m.position.set(x, y, z);
     m.scale.setScalar(r);
     m.renderOrder = 3;

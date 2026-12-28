@@ -106,7 +106,8 @@ export class Title {
       this.mark.transform = `translateY(${y}px)`;
     }
     const full = !!slots[0] && !!slots[1];
-    if (join) this.prompt.set(full ? (s.device === "pad" ? "Both in! Press A to start" : "Both in! Press Enter to start") : "Join: press any button");
+    if (s.device === "touch") this.prompt.set("Tap to start");
+    else if (join) this.prompt.set(full ? (s.device === "pad" ? "Both in! Press A to start" : "Both in! Press Enter to start") : "Join: press any button");
     else this.prompt.set(s.device === "pad" ? (two ? "Press A" : "Press A to start") : two ? "Press Enter" : "Press Enter to start");
     this.best.set(join ? JOIN_HINT : two ? COOP_HINT : BEST);
     // TitleScene: alpha 0.55 + 0.45 * sin(time / 260 ms).

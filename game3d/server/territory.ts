@@ -20,6 +20,8 @@ export interface TerritoryBody {
   clan?: unknown;
   to?: unknown;
   role?: unknown;
+  keep?: unknown;
+  days?: unknown;
 }
 
 const int = (v: unknown, lo: number, hi: number): v is number => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
@@ -75,13 +77,19 @@ export async function credit(c: Ctx, tx: Transaction, address: string, hash: Uin
   });
 }
 
+/** Who left a march at this place unfinished past its time, if anyone. Until it is ended the contract keeps the place locked. */
+async function abandonedBy(c: Ctx, place: string): Promise<string | null> {
+  const { march } = await read(c, place);
+  return march && Date.now() > Number(march.expires_at) ? String(march.attacker) : null;
+}
+
 /** Everything a player does with their Base, troops and clan that needs no judging: the contract checks the rules. */
 export async function territory(c: Ctx, address: string, body: TerritoryBody) {
   const t = c.d.territory;
   if (!t) return fail(503, "territory is not open yet");
   const tx = new Transaction();
   const call = (fn: string, args: Parameters<Transaction["moveCall"]>[0]["arguments"]) => tx.moveCall({ target: `${t.packageId}::${fn}`, arguments: args });
-  const { action, place, force, kind, count, name, clan, to, role } = body;
+  const { action, place, force, kind, count, name, clan, to, role, keep, days } = body;
   const done = async () => json(200, await sponsor(c, tx, address));
 
   if (action === "create") {
@@ -96,6 +104,16 @@ export async function territory(c: Ctx, address: string, body: TerritoryBody) {
   const forces = Array.isArray(force) && force.length === WARRIORS.length && force.every((n) => int(n, 0, 1_000_000));
   const troops = () => tx.pure.vector("u64", force as number[]);
 
+  // Someone who quits a fight must not lock a place for good: the next player to act there ends the old march in the same
+  // transaction. Its survivors go home to the base of whoever sent it.
+  if (atPlace) {
+    const marcher = await abandonedBy(c, place);
+    if (action === "expire" && !marcher) return fail(409, "that march is not over");
+    const back = marcher && (await baseOf(c, marcher));
+    if (back) call("location::expire", [tx.object(place), tx.object(back), tx.object.clock()]);
+    if (action === "expire") return back ? done() : fail(409, "that march has no base to go home to");
+  }
+
   if (action === "train" && validKind(kind) && int(count, 1, 1000)) call("base::start_training", [tx.object(t.configId), tx.object(base), tx.pure.u8(kind), tx.pure.u64(count), tx.object.clock()]);
   else if (action === "collect") call("base::collect", [tx.object(base), tx.object.clock()]);
   // A siege is fought by the force as it stands, and the game holds an army to ECON.maxSoldiers.
@@ -104,7 +122,12 @@ export async function territory(c: Ctx, address: string, body: TerritoryBody) {
   else if (action === "assign" && atPlace && int(role, 0, 2) && int(count, 1, 1000)) call("location::assign", [tx.object(place), tx.object(base), tx.pure.u8(role), tx.pure.u64(count), tx.object.clock()]);
   else if (action === "recall" && atPlace && int(role, 0, 2) && int(count, 1, 1000)) call("location::recall", [tx.object(place), tx.object(base), tx.pure.u8(role), tx.pure.u64(count), tx.object.clock()]);
   else if (action === "upgrade" && atPlace) call("location::upgrade", [tx.object(place), tx.object(base), tx.object.clock()]);
-  else if ((action === "claim" || action === "expire") && atPlace) call(`location::${action}`, [tx.object(place), tx.object(base), tx.object.clock()]);
+  else if (action === "claim" && atPlace) call("location::claim", [tx.object(place), tx.object(base), tx.object.clock()]);
+  else if (action === "orders-give" && t.bookId && int(count, 0, 1000) && int(keep, 0, 10_000) && int(days, 1, 30)) {
+    // A minute short, so a clock a little ahead of the chain's cannot ask for more than its longest.
+    const until = Date.now() + (days as number) * 86_400_000 - 60_000;
+    call("orders::give", [tx.object(t.bookId), tx.object(base), tx.pure.address(c.key.toSuiAddress()), tx.pure.u64(count), tx.pure.u64(keep), tx.pure.u64(until), tx.object.clock()]);
+  } else if (action === "orders-end" && t.bookId) call("orders::end", [tx.object(t.bookId)]);
   else if (action === "clan-create" && typeof name === "string") call("clan::create", [tx.object(base), tx.pure.string(name)]);
   else if (action === "clan-invite" && id(clan) && id(to)) call("clan::invite", [tx.object(clan), tx.pure.address(to)]);
   else if ((action === "clan-join" || action === "clan-leave") && id(clan)) call(`clan::${action.slice(5)}`, [tx.object(clan), tx.object(base)]);

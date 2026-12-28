@@ -3,10 +3,17 @@
 // are for show: their number never follows the garrison, so nobody counts troops by looking.
 
 import * as THREE from "three";
-import { G, staticMesh, type StaticPart, type V3 } from "../../render/toon";
+import { G, staticMesh, toonMat, type StaticPart, type V3 } from "../../render/toon";
 import { banner, box, C, cap, glow, lantern, prism } from "../base/parts";
 import { type Kind } from "../../world/catalogue";
 import { LOOKS, type Hands } from "./PlaceLooks";
+import { CINE } from "../../render/look";
+import { COLOR } from "../../config";
+import { waterMesh, type Fall, type Pool } from "./water";
+
+/** The cine look builds a place bigger, on its own mound of snow, so it reads from the road and nothing flat sinks in. */
+export const PLACE_SCALE = CINE ? 1.5 : 1;
+const MOUND = { top: 10.6, foot: 22, deep: 3 };
 
 /** Which look each kind of place takes. The first three are drawn here; the rest in PlaceLooks. */
 const LOOK: Record<Kind, string> = {
@@ -21,7 +28,7 @@ const WATER = 0x5aa9e6, ICE = 0xbfe6ff, PINE = 0x2f5d62, PINE_DK = 0x24484f, TEA
 const W = 7.6, FRONT = 3.2, BACK = -7.4, GATE = 1.5;
 
 /** `level` is the machine, 1 to 5: each level adds more works. */
-export function placeModel(kind: Kind, held: boolean, level = 1): THREE.Group {
+export function placeModel(kind: Kind, held: boolean, level = 1, ground?: (x: number, z: number, out: THREE.Color) => void): THREE.Group {
   const key = LOOK[kind];
   const ore = ORE[kind] ?? C.gold;
   const parts: StaticPart[] = [];
@@ -48,11 +55,29 @@ export function placeModel(kind: Kind, held: boolean, level = 1): THREE.Group {
     if (bow) parts.push({ geo: G.torus(0.34, 0.04, 4, 10, Math.PI), color: C.wood, pos: [x + 0.34, y + 0.65, z], rot: [0, 0, -Math.PI / 2] });
   };
 
-  const hands: Hands = { parts, rnd, rock };
+  const pools: Pool[] = [];
+  const falls: Fall[] = [];
+  const pool: Hands["pool"] = (x, z, rx, rz, color, oil = 0) => {
+    if (CINE) pools.push({ x, z, rx, rz, color, oil });
+    else parts.push({ geo: G.cyl(rx, rx, 0.16, 18), color, pos: [x, 0.04 + 0.03 * pools.length, z], scale: [1, 1, rz / rx] });
+  };
+  const hands: Hands = { parts, rnd, rock, pool, held, level };
   const extra = LOOKS[key];
   // The thing itself, tall enough to spot from the road.
   if (extra) extra.thing(hands);
-  else if (key === "waterfall") {
+  else if (key === "waterfall" && CINE) {
+    // A cliff the whole width of the place, with the river going over it in one long curtain.
+    for (let i = -4; i <= 4; i++) {
+      const h = 9.2 - Math.abs(i) * 0.28 + rnd() * 0.5;
+      parts.push(box(2.1, h, 3, i % 2 ? 0x4a5270 : 0x59627f, [i * 1.75, h / 2 - 0.2, -6.9 - (i % 2) * 0.25], [0, (rnd() - 0.5) * 0.3, 0]));
+      if (Math.abs(i) > 2) rock(i * 1.8, h * 0.42, -5.2, 1.5, 2.2, i % 2 ? C.stoneDk : C.stone);
+    }
+    falls.push({ x: -0.2, z: -5.3, w: 7.6, h: 9.1, bow: 0.5 }, { x: 5.4, z: -5.2, w: 1.5, h: 8.4, bow: 0.2 }, { x: -5.6, z: -5.2, w: 1.2, h: 8.2, bow: 0.2 });
+    pool(0, -2, 7, 4.2, 0x2a86b8);
+    for (let i = 0; i < 15; i++) parts.push({ geo: G.ico(0.4 + rnd() * 0.45, 1), color: C.snow, pos: [-4 + i * 0.58, 0.25, -4 + rnd() * 0.5], outline: false });
+    for (let i = 0; i < 12; i++) rock(Math.cos(i * 0.29) * 6.4, 0.12, -2 + Math.sin(i * 0.29) * 3.6, 0.42 + rnd() * 0.35, 0.8, C.stone);
+    for (const x of [-7.6, 7.4]) for (let k = 0; k < 3; k++) parts.push({ geo: G.cone(0.34 - k * 0.06, 3.4 - k * 0.8, 6), color: ICE, pos: [x + k * 0.5, 7 - k * 0.6, -5.2], rot: [Math.PI, 0, 0], flat: true });
+  } else if (key === "waterfall") {
     for (let i = -3; i <= 3; i++) {
       const h = (6.2 - Math.abs(i) * 0.7) * 1.35;
       rock(i * 1.7, h * 0.4, -5 - Math.abs(i) * 0.3, 1.7, h / 3, i % 2 ? C.stoneDk : C.stone);
@@ -139,5 +164,41 @@ export function placeModel(kind: Kind, held: boolean, level = 1): THREE.Group {
       parts.push(...lantern(s * GATE, 2.1, FRONT + 0.45), ...banner(s * 2.5, FRONT + 0.3, 3.4, TEAM));
     }
   }
-  return staticMesh(parts);
+  const group = staticMesh(parts, { surface: "snowy" });
+  if (!CINE) return group;
+  if (pools.length || falls.length) group.add(waterMesh(pools, falls));
+  // One smooth sheet: flat where the place stands, then flowing down into the land. The rim wanders, so it is no drawn circle.
+  const RINGS = 14, SIDES = 56;
+  const pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i <= RINGS; i++)
+    for (let k = 0; k < SIDES; k++) {
+      const a = (k / SIDES) * Math.PI * 2;
+      const r = i === 0 ? 0 : MOUND.top * 0.9 + ((i - 1) / (RINGS - 1)) * (MOUND.foot - MOUND.top * 0.9);
+      const u = Math.min(1, Math.max(0, (r - MOUND.top) / (MOUND.foot - MOUND.top)));
+      const wander = 1 + (Math.sin(a * 3 + 1) * 0.06 + Math.sin(a * 7) * 0.03) * u;
+      pos.push(Math.cos(a) * r * wander, -MOUND.deep * u * u * (3 - 2 * u), Math.sin(a) * r * wander - 2);
+      if (i < RINGS) {
+        const n = (k + 1) % SIDES, at = i * SIDES;
+        idx.push(at + k, at + n, at + SIDES + k, at + n, at + SIDES + n, at + SIDES + k);
+      }
+    }
+  const mound = new THREE.BufferGeometry();
+  mound.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  mound.setIndex(idx);
+  // The same snow as the land it stands on, spot by spot.
+  const tone = new THREE.Color(COLOR.snow);
+  const tones: number[] = [];
+  for (let i = 0; i < pos.length; i += 3) {
+    ground?.(pos[i] * PLACE_SCALE, pos[i + 2] * PLACE_SCALE, tone);
+    tones.push(tone.r, tone.g, tone.b);
+  }
+  mound.setAttribute("color", new THREE.Float32BufferAttribute(tones, 3));
+  mound.computeVertexNormals();
+  // Lit as the level snow around it is, so its edge does not show as a step in brightness.
+  const up = mound.getAttribute("normal");
+  for (let i = 0; i < up.count; i++) up.setXYZ(i, up.getX(i) * 0.2, 1, up.getZ(i) * 0.2);
+  mound.normalizeNormals();
+  group.add(new THREE.Mesh(mound, toonMat({ vertexColors: true, surface: "snow" })));
+  group.scale.setScalar(PLACE_SCALE);
+  return group;
 }

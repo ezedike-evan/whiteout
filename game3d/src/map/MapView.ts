@@ -8,7 +8,12 @@
 // Y camera, X to drive to the nearest cave and to go in.
 
 import * as THREE from "three";
+import { VIEW } from "../config";
 import { fitStage } from "../core/fit";
+import { caveSpec } from "../sim/CaveSpec";
+import { PHONE } from "../ui/touch/phone";
+import { TouchDrive, type Goal } from "../ui/touch/drive";
+import { Talk, type Look } from "../ui/jarvis/Talk";
 import { angleDiff, clamp } from "../core/math";
 import { createStage, type Stage } from "../render/stage";
 import { CONVOY, Convoy } from "../sim/Convoy";
@@ -123,6 +128,7 @@ export class MapView {
   private lastLook = -10;
   private zoom = 1;
   private camPos = new THREE.Vector3();
+  private lookDir = new THREE.Vector3();
   private snapCam = true;
   private fov = 66;
   private pad = { camHeld: false, goHeld: false };
@@ -131,6 +137,13 @@ export class MapView {
   private pitch = -0.28;
   private speed = 34;
   private keys = new Set<string>();
+  /** The thumbs' controls, on a phone, and what they ask of the truck. */
+  private touch: TouchDrive | null = null;
+  private readonly thumbs = { throttle: 0, steer: 0, handbrake: false };
+  /** Driving on its own to the named place on the stage (not to a cave). */
+  private toPlace = false;
+  /** Jarvis, whom the player can talk to. */
+  talk?: Talk;
   private overlay: HTMLElement;
   private panel: HTMLElement;
   private hint: HTMLElement;
@@ -141,14 +154,26 @@ export class MapView {
   private time = 0;
   private last = performance.now();
   private hud = { frames: 0, ms: 0, fps: 0, avg: 0, shown: 0 };
-  private quality = { auto: !new URLSearchParams(location.search).has("noauto"), scale: 1, bad: 0, frames: 0, ms: 0 };
+  private quality = { auto: !new URLSearchParams(location.search).has("noauto"), scale: PHONE ? 0.8 : 1, bad: 0, frames: 0, ms: 0 };
   private showOverlay = false;
   private shotMode = false;
 
-  constructor(canvas: HTMLCanvasElement, stageEl: HTMLElement, ui: HTMLElement) {
+  constructor(canvas: HTMLCanvasElement, stageEl: HTMLElement, overlay: HTMLElement) {
     const q = new URLSearchParams(location.search);
     this.stage = createStage(canvas);
-    fitStage(stageEl, ui);
+    fitStage(stageEl, overlay, () => {
+      this.camera.aspect = VIEW.w / VIEW.h;
+      this.camera.updateProjectionMatrix();
+      this.stage.resize(this.quality.scale);
+    });
+    // On a phone the overlay's scaled-down letters would be too small to read: the map's words and cards go in a
+    // layer of their own instead, in real pixels, above the thumbs' controls.
+    let ui = overlay;
+    if (PHONE) {
+      ui = document.createElement("div");
+      ui.className = "map-ui";
+      document.body.append(ui);
+    }
     const { scene } = this.stage;
     this.stageEl = stageEl;
     this.canvasEl = canvas;
@@ -174,6 +199,8 @@ export class MapView {
         },
         fight: () => this.enterSiege(),
         travel: (key) => this.travelTo(key),
+        picked: (name) => this.talk?.about(name),
+        worldClosed: () => this.talk?.mapClosed(),
       },
       world,
       sites,
@@ -222,6 +249,12 @@ export class MapView {
     this.clean(this.shotMode);
     if (q.has("debug") && !this.shotMode) this.setOverlay(true);
     this.resume(q);
+    // From Discord: open Jarvis (`?map&talk`, `?map&talk=orders`), or ask whether that Discord name is theirs (`&discord=`).
+    if (q.has("talk") || q.has("discord")) {
+      const [look, link] = [q.get("talk") === "orders" ? "orders" : "say", q.get("discord") ?? undefined] as const;
+      history.replaceState(null, "", "/?map");
+      this.openTalk(look, link);
+    }
     // Back from a card payment (`?map&bought`): open the Commander room and wait for it to be minted.
     if (q.has("bought")) {
       this.base.open("commander", true);
@@ -230,7 +263,7 @@ export class MapView {
     }
 
     // Compile every shader before the first frame so there is no hitch.
-    this.stage.renderer.compile(scene, this.camera);
+    this.stage.warm(this.camera);
     this.ready = true;
     requestAnimationFrame(this.frame);
   }
@@ -241,7 +274,7 @@ export class MapView {
   private buildHud(ui: HTMLElement) {
     const css = document.createElement("style");
     css.textContent = `
-      .mh { position:absolute; inset:0; pointer-events:none; font:400 26px/1.1 'Lilita One',system-ui,sans-serif; color:#f4f8ff; letter-spacing:.03em; }
+      .mh { position:absolute; inset:0; pointer-events:none; font:400 26px/1.1 var(--game-font,"Lilita One"),system-ui,sans-serif; color:#f4f8ff; letter-spacing:.03em; }
       .mh .prompt { position:absolute; left:50%; bottom:92px; transform:translateX(-50%); padding:12px 22px; border-radius:14px; background:rgba(13,17,36,.82); border:3px solid var(--tier,#ffd166); pointer-events:auto; cursor:pointer; display:none; text-align:center; text-shadow:0 2px 0 #14182b; }
       .mh .prompt small { display:block; margin-top:4px; font:600 14px/1.2 system-ui,sans-serif; color:#bfd3f3; letter-spacing:0; }
       .mh .goal { position:absolute; left:14px; top:14px; width:min(330px,46vw); padding:12px 16px 13px; border-radius:12px; background:rgba(13,17,36,.82); }
@@ -254,7 +287,8 @@ export class MapView {
       .mh .basebtn { position:absolute; right:16px; top:56px; padding:6px 14px; border-radius:12px; border:2px solid #ffd166; background:rgba(13,17,36,.78); color:#ffd166; font:inherit; font-size:18px; cursor:pointer; pointer-events:auto; text-shadow:0 2px 0 #14182b; }
       .mh .clanbtn { right:150px; }
       .mh .worldbtn { right:236px; }
-      .base-on .mh .clanbtn, .base-on .mh .worldbtn { display:none; }
+      .mh .jarvisbtn { right:334px; }
+      .base-on .mh .clanbtn, .base-on .mh .worldbtn, .base-on .mh .jarvisbtn { display:none; }
       .mh .basebtn:hover { background:#ffd166; color:#14182b; text-shadow:none; }
       .base-on .mh .toast { left:calc(50% + 150px); max-width:520px; text-align:center; }
       .base-on .mh .goal, .base-on .mh .prompt, .base-on .mh .loot, .base-on .mp .mini { display:none !important; }
@@ -294,7 +328,8 @@ export class MapView {
       this.updateHud(true);
     };
     // The account panel sits under the loot and the BASE button. A signed-in player gets their Commander straight away.
-    this.account = new AccountPanel(104, this.baseBtn);
+    this.account = PHONE ? new AccountPanel(72) : new AccountPanel(104, this.baseBtn);
+    if (PHONE) this.buildTouch();
     if (new URLSearchParams(location.search).has("clean")) this.account.show(false);
     window.addEventListener(ACCOUNT_EVENT, () => this.base.room.accountChanged());
     if (loadAccount()) queueMicrotask(() => this.base.room.accountChanged());
@@ -320,7 +355,14 @@ export class MapView {
       else this.holdings.openWorld();
     });
     worldBtn.title = "The world map: every place, and travel to it (M)";
-    root.append(this.goal, this.prompt, this.toast, this.lootPill, this.baseBtn, clanBtn, worldBtn);
+    const jarvisBtn = document.createElement("button");
+    jarvisBtn.className = "basebtn jarvisbtn";
+    jarvisBtn.textContent = "JARVIS";
+    jarvisBtn.tabIndex = -1;
+    jarvisBtn.addEventListener("pointerdown", (e) => e.preventDefault());
+    jarvisBtn.addEventListener("click", () => this.openTalk());
+    jarvisBtn.title = "Ask Jarvis what to do (J)";
+    root.append(this.goal, this.prompt, this.toast, this.lootPill, this.baseBtn, clanBtn, worldBtn, jarvisBtn);
     ui.append(root);
     this.updateHud(true);
   }
@@ -392,7 +434,7 @@ export class MapView {
     this.prompt.style.display = ready ? "block" : "none";
     if (ready && locked) {
       this.prompt.style.setProperty("--tier", tierCss(locked.tier));
-      this.prompt.innerHTML = `ENTER · go into the tier ${locked.tier} cave<small>X to leave it for now</small>`;
+      this.prompt.innerHTML = PHONE ? `Go into the tier ${locked.tier} cave` : `ENTER · go into the tier ${locked.tier} cave<small>X to leave it for now</small>`;
     }
     this.lootPill.textContent = `LOOT ${this.loot} · CAVES CLEARED ${this.cleared}`;
     this.base?.refresh();
@@ -413,7 +455,7 @@ export class MapView {
             : this.cleared === 0
               ? `Snowbeasts hold the caves. Press ${go} to drive to the nearest one${pad ? "." : ", or click a dot on the small map."}`
               : `Press ${go} for the next cave. Higher tiers pay more loot.`;
-    const keys = pad ? [`${k("RT")} drive`, `${k("Y")} camera`] : [`${k("W A S D")} drive`, `${k("B")} your base`, `${k("C")} camera`];
+    const keys = pad ? [`${k("RT")} drive`, `${k("Y")} camera`] : [`${k("W A S D")} drive`, `${k("B")} your base`, `${k("J")} Jarvis`, `${k("C")} camera`];
     this.goal.innerHTML = `<b>CLEAR THE CAVES</b><p>${next}</p><div class="keys">${keys.map((x) => `<span>${x}</span>`).join("")}</div>`;
   }
 
@@ -608,7 +650,109 @@ export class MapView {
   cancelLock() {
     if (this.lockedId !== null) this.outposts.release(this.lockedId);
     this.lockedId = null;
+    this.toPlace = false;
     this.pilot.cancel();
+  }
+
+  /** Let the autopilot drive to the gate of the named place on the stage. */
+  private driveToPlace() {
+    const s = this.holdings.sites[0];
+    if (!s || this.control !== "drive" || this.base.active) return;
+    this.cancelLock();
+    this.toPlace = this.pilot.go(this.routeWorld(), this.truck, { x: s.x + Math.sin(s.yaw) * 24, z: s.z + Math.cos(s.yaw) * 24 }, () => performance.now());
+  }
+
+  private openTalk(look: Look = "say", link?: string) {
+    if (this.base.active) return;
+    this.holdings.close();
+    this.talk ??= new Talk({
+      stage: this.stageEl,
+      halt: () => {
+        this.keys.clear();
+        this.cancelLock();
+        if (document.pointerLockElement) document.exitPointerLock?.();
+      },
+      accept: (o, step) => this.holdings.carryOut(o, step),
+      map: (on) => (on ? this.holdings.openWorld() : this.holdings.world.close()),
+      trip: (to, note) => this.holdings.world.trip(to, note),
+      signIn: () => this.account?.show(true),
+      news: async (address) => {
+        const t = await import("../chain/territory");
+        const base = t.open() ? await t.readBase(address) : null;
+        if (!base) return "You have no base yet. Go to any place, open it, and set one up there. Then I can help.";
+        const [{ clanNews }, o] = await Promise.all([import("../chain/clanNews"), import("../chain/orders")]);
+        const [{ report, places }, orders] = await Promise.all([clanNews(address, base, base.clan ? await t.readClan(base.clan) : null), o.readOrders(address).catch(() => null)]);
+        const did = o.deedsSince(address, orders);
+        if (did) return [did, report.find((r) => r.level === 3)?.text].filter(Boolean).join(" ");
+        if (report.length) return [report[0].text, report[0].advice].filter(Boolean).join(" ");
+        return places ? `Quiet since you last looked. Nobody has marched on your ${places === 1 ? "place" : `${places} places`}. What do you need?` : null;
+      },
+    });
+    if (link) void this.talk.linkTo(link);
+    else this.talk.open(look);
+  }
+
+  /** The thumbs' controls: they press the same things the keys do. */
+  private buildTouch() {
+    const account = this.account!;
+    account.show(false);
+    let panel = false;
+    this.touch = new TouchDrive({
+      drive: this.thumbs,
+      look: (dx, dy) => this.lookBy(dx * 2.2, dy * 1.6),
+      tap: (x, y) => {
+        if (panel) return account.show((panel = false));
+        const r = this.canvasEl.getBoundingClientRect();
+        this.pickCaveOnScreen(((x - r.left) / r.width) * 2 - 1, -(((y - r.top) / r.height) * 2 - 1));
+      },
+      goals: () => this.goals(),
+      go: (id) => (id === "place" ? this.driveToPlace() : this.lockCave(Number(id))),
+      nearest: () => this.lockCave(),
+      camera: () => (this.camMode = (this.camMode + 1) % 3),
+      world: () => this.holdings.openWorld(),
+      clan: () => this.holdings.openClan(),
+      base: () => this.base.toggle(),
+      jarvis: () => this.openTalk(),
+      account: () => account.show((panel = !panel)),
+      line: () => this.touchLine(),
+      gold: () => `${this.loot} gold`,
+      who: () => loadAccount()?.name ?? (loadAccount() ? "You" : "Sign in"),
+    });
+  }
+
+  /** Layout C's list: the two nearest caves, and the named place. */
+  private goals(): Goal[] {
+    const { x, z } = this.truck.s;
+    const far = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z);
+    const meters = (d: number) => `${Math.max(10, Math.round(d / 10) * 10)} m`;
+    const caves = this.outposts.list
+      .filter((o) => o.state === "open" || o.id === this.lockedId)
+      .sort((a, b) => Number(b.id === this.lockedId) - Number(a.id === this.lockedId) || far(a) - far(b))
+      .slice(0, 2);
+    const out: Goal[] = caves.map((o) => {
+      const c = caveSpec(o.tier);
+      return { id: String(o.id), name: `Cave, tier ${o.tier}`, about: `${c.loot} gold`, far: meters(far(o)), color: tierCss(o.tier), on: o.id === this.lockedId };
+    });
+    const s = this.holdings.sites[0];
+    if (s) out.push({ id: "place", name: s.name, about: s.resource, far: meters(far(s)), on: this.toPlace });
+    return out;
+  }
+
+  private touchLine() {
+    const st = this.pilot.state;
+    const tier = this.lockedId === null ? undefined : this.outposts.get(this.lockedId)?.tier;
+    if (st === "driving") return tier ? `Driving to the tier ${tier} cave. Steer to take over.` : `Driving to ${this.holdings.sites[0]?.name}. Steer to take over.`;
+    if (st === "stuck" || st === "noRoute") return "No way through. Pick another place.";
+    if (st === "arrived" || this.holdings.canOpen) return "";
+    return this.cleared ? "" : "Snowbeasts hold the caves. Drive to one and clear it.";
+  }
+
+  /** Turn the view round the truck; it drifts back behind it when left alone. */
+  private lookBy(dx: number, dy: number) {
+    const lim = this.camMode === 1 ? 2.2 : Math.PI;
+    this.yawOff = clamp(this.yawOff - dx * 0.0022, -lim, lim);
+    this.pitchOff = clamp(this.pitchOff - dy * 0.0022, -0.6, 0.9);
+    this.lastLook = this.time;
   }
 
   /** Tap on the map or the minimap: lock the nearest open cave to that spot (within `maxPx` of it). */
@@ -762,6 +906,14 @@ export class MapView {
         if (e.code === "Escape") this.holdings.close();
         return;
       }
+      if (this.talk?.isOpen) {
+        if (e.code === "Escape") this.talk.close();
+        return;
+      }
+      if (e.code === "KeyJ") {
+        this.openTalk();
+        return;
+      }
       if (e.code === "KeyM") {
         this.holdings.openWorld();
         return;
@@ -794,7 +946,7 @@ export class MapView {
     window.addEventListener("keyup", (e) => this.keys.delete(e.code));
     window.addEventListener("blur", () => this.keys.clear());
     canvas.addEventListener("click", (e) => {
-      if (this.base.active) return;
+      if (this.base.active || PHONE) return;
       // From the overview camera a tap picks a cave; otherwise a click grabs the mouse for looking around.
       if (this.control === "drive" && this.camMode === 2) {
         const r = canvas.getBoundingClientRect();
@@ -806,11 +958,7 @@ export class MapView {
     window.addEventListener("mousemove", (e) => {
       if (document.pointerLockElement !== canvas) return;
       if (this.control === "drive") {
-        // Look around the truck; the view drifts back behind it when the mouse is still.
-        const lim = this.camMode === 1 ? 2.2 : Math.PI;
-        this.yawOff = clamp(this.yawOff - e.movementX * 0.0022, -lim, lim);
-        this.pitchOff = clamp(this.pitchOff - e.movementY * 0.0022, -0.6, 0.9);
-        this.lastLook = this.time;
+        this.lookBy(e.movementX, e.movementY);
         return;
       }
       this.yaw -= e.movementX * 0.0022;
@@ -874,6 +1022,7 @@ export class MapView {
     }
     this.base.frame(dt);
     this.holdings.frame(this.camera, this.truck.s, !inBase && !this.shotMode);
+    this.touch?.update(!inBase && !this.shotMode && !this.holdings.isOpen && !this.talk?.isOpen);
     // The tavern's supplies run down by the clock, so the saved number is brought up now and then (a cave reads it when the convoy walks in).
     this.saveAcc += dt;
     if (this.saveAcc > 15) {
@@ -883,13 +1032,15 @@ export class MapView {
     if (inBase !== this.baseWas) {
       this.baseWas = inBase;
       document.body.classList.toggle("base-on", inBase);
-      this.baseBtn.textContent = inBase ? "BACK TO MAP (B)" : "BASE (B)";
+      this.baseBtn.textContent = PHONE ? "Back to the map" : inBase ? "BACK TO MAP (B)" : "BASE (B)";
+      document.documentElement.classList.toggle("upright-ok", inBase);
       if (!inBase) this.snapCam = true;
     }
     const t = this.terrain;
     // The ground is drawn around the camera (not around the fly camera's last spot).
     const cam = this.camera.position;
     this.hud.shown = this.mapRoot.visible ? t.cull(cam.x, cam.z, this.base.cullRange()) : 0;
+    this.stage.indoors(this.base.underground);
     if (!this.base.underground) {
       this.scenery.update(dt, cam, this.convoy.all(), [...this.outposts.list, ...this.holdings.sites], this.outposts.version);
       this.weather.update(this.time);
@@ -897,7 +1048,13 @@ export class MapView {
     }
     const r = this.stage.renderer;
     r.info.reset();
-    r.render(this.stage.scene, this.camera);
+    // The sun's shadows follow whoever is being looked at: the truck, the fly camera or the base.
+    const eye = this.camera.position;
+    const f = this.control === "drive" && !this.base.active ? this.truckView.root.position : eye;
+    const look = this.camera.getWorldDirection(this.lookDir);
+    const wide = this.base.active || this.camMode === 2 || this.control === "fly" ? 95 : 46;
+    this.stage.shadeAround(f.x + look.x * wide * 0.6, t.heightAt(f.x, f.z), f.z + look.z * wide * 0.6, wide);
+    this.stage.draw(this.camera);
     this.measure(real);
     this.updateOverlay();
   };
@@ -925,6 +1082,9 @@ export class MapView {
       }
       this.pad.goHeld = x;
     }
+    throttle = throttle || this.thumbs.throttle;
+    steer = steer || this.thumbs.steer;
+    handbrake = handbrake || this.thumbs.handbrake;
     // Only the truck when it is being driven.
     if (this.control !== "drive") return { throttle: 0, steer: 0, handbrake: false };
     return { throttle, steer, handbrake };
@@ -945,7 +1105,7 @@ export class MapView {
     const manual = this.readDriveInput();
     // Any touch of the pedals, wheel or handbrake takes the wheel back from the autopilot.
     const hands = manual.throttle !== 0 || manual.steer !== 0 || manual.handbrake;
-    if (hands && this.lockedId !== null) this.cancelLock();
+    if (hands && (this.lockedId !== null || this.toPlace)) this.cancelLock();
     while (this.acc >= STEP) {
       const auto = this.pilot.state === "driving" || this.pilot.state === "arrived";
       this.convoy.step(STEP, auto ? this.pilot.step(STEP, this.truck, this.convoyStretch()) : manual, this.env);
@@ -1134,7 +1294,7 @@ export class MapView {
       h.ms = 0;
     }
     const ql = this.quality;
-    if (!ql.auto || real > 0.05) return;
+    if (!ql.auto || real > (PHONE ? 0.25 : 0.05)) return;
     ql.frames++;
     ql.ms += real * 1000;
     if (ql.frames < 90) return;
@@ -1655,11 +1815,11 @@ export class MapView {
 
   /** Screenshots: nothing on screen but the game's loot count and messages. */
   clean(on: boolean) {
-    this.account?.show(!on);
+    this.account?.show(!on && !PHONE);
     this.shotMode = on;
     this.setOverlay(false);
     this.overlay.style.display = on ? "none" : "block";
-    this.goal.style.display = on ? "none" : "block";
+    this.goal.style.display = on || PHONE ? "none" : "block";
   }
 }
 

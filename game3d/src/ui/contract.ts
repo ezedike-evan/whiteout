@@ -7,7 +7,7 @@
 import type { Bindings } from "../core/bindings";
 import type { Order } from "../sim/views";
 
-export type Device = "pad" | "kbm";
+export type Device = "pad" | "kbm" | "touch";
 export type CamMode = "third" | "first";
 /** fight / between = playing; won / lost = end banners; paused = pause menu. */
 export type ArenaState = "fight" | "between" | "won" | "lost" | "paused";

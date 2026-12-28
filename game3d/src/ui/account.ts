@@ -12,8 +12,8 @@ const PLAY = "?map";
 
 const CSS = `
 .wa { position:fixed; z-index:20; right:16px; width:min(272px,calc(100vw - 32px)); box-sizing:border-box; padding:12px 14px 13px;
-  border-radius:12px; background:rgba(13,17,36,.86); color:#f4f8ff; font:400 19px/1.15 'Lilita One',system-ui,sans-serif; letter-spacing:.03em; }
-.wa[hidden] { display:none; }
+  border-radius:12px; background:rgba(13,17,36,.86); color:#f4f8ff; font:400 19px/1.15 var(--game-font,"Lilita One"),system-ui,sans-serif; letter-spacing:.03em; }
+.wa[hidden], body:has(.wm:not([hidden])) .wa:not(.card) { display:none; }
 .wa h2 { margin:0; font:inherit; overflow-wrap:anywhere; }
 .wa p { margin:5px 0 0; font:600 13px/1.45 system-ui,sans-serif; letter-spacing:0; color:#bfd3f3; }
 .wa .row { display:flex; gap:8px; margin-top:10px; }

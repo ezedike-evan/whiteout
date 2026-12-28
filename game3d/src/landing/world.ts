@@ -14,7 +14,8 @@ import { demo as cinderDemo } from "../render/models/cinder";
 import { createTruckView } from "../map/TruckModel";
 import { PIECES, type PieceKind } from "../map/SceneryParts";
 import { arrowParts, bowParts, SHOULDER, soldierParts } from "../render/BowmenRender";
-import { G, InstancedProp, OUTLINE, staticMesh, type StaticPart } from "../render/toon";
+import { G, InstancedProp, OUTLINE, staticMesh, toonMat, type StaticPart } from "../render/toon";
+import { CINE } from "../render/look";
 import { ARENA } from "../config";
 
 export interface World {
@@ -45,13 +46,23 @@ export function startWorld(root: HTMLElement, canvas: HTMLCanvasElement): World 
   scene.add(level.root);
   const mountains = level.root.getObjectByName("level-backdrop");
 
-  const snowfield = new THREE.Mesh(new THREE.PlaneGeometry(GAP * 6, 180), new THREE.MeshBasicMaterial({ color: 0x4d5f98 }));
+  const snowfield = new THREE.Mesh(new THREE.PlaneGeometry(GAP * 6, 180, CINE ? 210 : 1, CINE ? 90 : 1), CINE ? toonMat({ color: 0xd6dcec, surface: "snow" }) : new THREE.MeshBasicMaterial({ color: 0x4d5f98 }));
+  if (CINE) {
+    // Real drifts: level where people stand, rolling behind them, nothing under the cave.
+    const at = snowfield.geometry.getAttribute("position");
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i) + GAP * 1.8, z = -at.getY(i);
+      const back = Math.min(1, Math.max(0, (-z - 5) / 16)), out = Math.min(1, Math.max(0, (x - 40) / 14));
+      at.setZ(i, back * out * (1.7 + Math.sin(x * 0.17 + z * 0.09) * 0.7 + Math.sin(x * 0.07 - z * 0.21 + 2) * 0.9));
+    }
+    snowfield.geometry.computeVertexNormals();
+  }
   snowfield.rotation.x = -Math.PI / 2;
   snowfield.position.set(CX + GAP * 1.8, -0.04, 0);
   scene.add(snowfield);
 
   function place(parts: StaticPart[], x: number, z: number, turn = 0, scale = 1) {
-    const mesh = staticMesh(parts, { outline: OUTLINE.prop });
+    const mesh = staticMesh(parts, { outline: OUTLINE.prop, surface: CINE ? "snowy" : undefined });
     mesh.position.set(x, 0, z);
     mesh.rotation.y = turn;
     mesh.scale.setScalar(scale);
@@ -68,7 +79,7 @@ export function startWorld(root: HTMLElement, canvas: HTMLCanvasElement): World 
   let seed = 7;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const flat = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
-  for (const [color, n, y] of [[0x5a6da8, 170, -0.025], [0x46578e, 130, -0.02], [0x6b7fbb, 70, -0.015]] as const) {
+  for (const [color, n, y] of CINE ? [] : ([[0x5a6da8, 170, -0.025], [0x46578e, 130, -0.02], [0x6b7fbb, 70, -0.015]] as const)) {
     const patches = new THREE.InstancedMesh(flat, new THREE.MeshBasicMaterial({ color }), n);
     const mm = new THREE.Matrix4();
     for (let i = 0; i < n; i++) {
@@ -86,7 +97,7 @@ export function startWorld(root: HTMLElement, canvas: HTMLCanvasElement): World 
     { geo: G.cone(0.65, 1.3, 8), pos: [0, 3.3, 0], color: 0x3f7a92, flat: true },
     { geo: G.cone(0.36, 0.6, 8), pos: [0, 3.75, 0], color: 0xf4f8ff, flat: true },
   ];
-  const pines = new InstancedProp(PINE, 260, { outline: OUTLINE.prop });
+  const pines = new InstancedProp(PINE, 260, { outline: OUTLINE.prop, ...(CINE ? { material: toonMat({ vertexColors: true, surface: "snowy" }) } : {}) });
   for (let i = 0; i < 260; i++) {
     // Thick behind, a few between the places; never where someone stands.
     const x = 62 + rand() * (GAP * 3 - 2);
@@ -178,6 +189,14 @@ export function startWorld(root: HTMLElement, canvas: HTMLCanvasElement): World 
     return flame;
   });
   const glow = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ color: 0xff9a4a, transparent: true, opacity: 0.22, depthWrite: false }));
+  // A real fire lights what stands round it.
+  const fire = CINE ? new THREE.PointLight(0xff8a3c, 13, 13, 1.8) : null;
+  if (fire) {
+    fire.position.set(FX, 0.95, 1.1);
+    scene.add(fire);
+    glow.visible = false;
+    for (const f of flames) (f.material as THREE.MeshBasicMaterial).color.multiplyScalar(1.25);
+  }
   glow.position.set(FX, 0.02, 0.9);
   scene.add(glow);
   piece("woodpile", DX + 4.6, -2.6, -0.5);
@@ -187,6 +206,7 @@ export function startWorld(root: HTMLElement, canvas: HTMLCanvasElement): World 
     update(_dt, clock) {
       flames.forEach((f, i) => f.scale.set(1 + Math.sin(clock * 11 + i * 2) * 0.12, 1 + Math.sin(clock * 8 + i) * 0.22 + Math.sin(clock * 17 + i * 3) * 0.1, 1));
       glow.scale.setScalar(1.7 + Math.sin(clock * 9) * 0.12);
+      if (fire) fire.intensity = 13 * (1 + Math.sin(clock * 11) * 0.12 + Math.sin(clock * 17.3) * 0.08);
     },
     layout(tall) { camp.w = tall ? 2.6 : 4.2; camp.h = tall ? 4 : 2.4; camp.x = tall ? DX + 1.2 : DX; },
   };
@@ -200,7 +220,7 @@ export function startWorld(root: HTMLElement, canvas: HTMLCanvasElement): World 
     ["fenceBroken", -15, 6, 0.1], ["cairn", 12, 5.5, 0], ["heap", -7, 6.5, 0],
   ] as [PieceKind, number, number, number][]) piece(kind, RX + x, z, turn, 1.15);
   for (const z of [-0.95, 0.95]) {
-    const rut = new THREE.Mesh(new THREE.PlaneGeometry(44, 0.62).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x8294c8 }));
+    const rut = new THREE.Mesh(new THREE.PlaneGeometry(44, 0.62).rotateX(-Math.PI / 2), CINE ? toonMat({ color: 0xaebbdc }) : new THREE.MeshBasicMaterial({ color: 0x8294c8 }));
     rut.position.set(RX, 0.012, z);
     scene.add(rut);
   }
@@ -429,8 +449,9 @@ export function startWorld(root: HTMLElement, canvas: HTMLCanvasElement): World 
       for (const who of p.actors) who.update(live || (clock === 0 ? 1 / 60 : 0), clock);
       p.update?.(live, clock);
     }
+    stage.shadeAround(look.x, 0, look.z, 21);
     renderer.info.reset();
-    renderer.render(scene, camera);
+    stage.draw(camera);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

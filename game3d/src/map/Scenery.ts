@@ -9,7 +9,8 @@
 // kind is instanced, holding only what is near the camera.
 
 import * as THREE from "three";
-import { InstancedProp, OUTLINE, mergeParts, outlineMat, toonMat, type MergedGeo } from "../render/toon";
+import { CINE } from "../render/look";
+import { G, InstancedProp, OUTLINE, mergeParts, outlineMat, toonMat, type MergedGeo, type StaticPart } from "../render/toon";
 import { PIECES, POLE_ARM, POLE_TOP, driftGeometry, shrubParts, stoneParts, type PieceKind } from "./SceneryParts";
 import { fbm, stream } from "./noise";
 
@@ -306,7 +307,7 @@ export class Scenery {
     let hi = 0;
     for (const p of this.pieces) {
       let g = this.kinds.get(p.kind);
-      if (!g) this.kinds.set(p.kind, (g = mergeParts(PIECES[p.kind].parts())));
+      if (!g) this.kinds.set(p.kind, (g = mergeParts(banked(p.kind))));
       p.fill = nf;
       p.hull = nh;
       nf += g.fill.getAttribute("position").count;
@@ -342,7 +343,7 @@ export class Scenery {
     this.fill.computeBoundingSphere();
     this.hull.computeBoundingSphere();
     this.village = new THREE.Group();
-    const body = new THREE.Mesh(this.fill, toonMat({ vertexColors: true }));
+    const body = new THREE.Mesh(this.fill, toonMat({ vertexColors: true, surface: "built" }));
     const line = new THREE.Mesh(this.hull, outlineMat(OUTLINE.prop));
     line.renderOrder = 1;
     body.matrixAutoUpdate = line.matrixAutoUpdate = false;
@@ -633,7 +634,7 @@ export class Scenery {
     g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
     g.computeBoundingSphere();
     this.stats.paintTris = pos.length / 9;
-    const mat = toonMat({ vertexColors: true });
+    const mat = toonMat({ vertexColors: true, surface: "snowy" });
     mat.polygonOffset = true;
     mat.polygonOffsetFactor = -2;
     mat.polygonOffsetUnits = -2;
@@ -691,7 +692,7 @@ export class Scenery {
     this.stats.stones = stones.length;
     this.stats.shrubs = shrubs.length;
 
-    const driftMat = toonMat({ vertexColors: true });
+    const driftMat = toonMat({ vertexColors: true, surface: "snowy" });
     driftMat.side = THREE.DoubleSide;
     const driftMesh = new THREE.InstancedMesh(driftGeometry(), driftMat, 600);
     driftMesh.frustumCulled = false;
@@ -820,3 +821,22 @@ const _axis = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _n = new THREE.Matrix3();
 
+
+/** Cine look: snow lies banked against the foot of everything that stands, so walls grow out of the ground. */
+function banked(kind: PieceKind): StaticPart[] {
+  const parts = PIECES[kind].parts();
+  if (!CINE || kind === "wire" || PIECES[kind].hit <= 0) return parts;
+  const box = new THREE.Box3();
+  const m = mergeParts(parts);
+  m.fill.computeBoundingBox();
+  box.copy(m.fill.boundingBox!);
+  m.fill.dispose();
+  m.hull?.dispose();
+  const [w, d] = [box.max.x - box.min.x, box.max.z - box.min.z];
+  if (Math.max(w, d) < 0.8) return parts;
+  const x = (box.max.x + box.min.x) / 2;
+  const z = (box.max.z + box.min.z) / 2;
+  const mound = (dx: number, dz: number, rx: number, h: number, rz: number): StaticPart => ({ geo: G.ball(1, 12, 6), color: 0xe6edf8, pos: [x + dx, 0, z + dz], scale: [rx, h, rz], outline: false });
+  const h = Math.min(0.42, 0.16 + (box.max.y - box.min.y) * 0.1);
+  return [...parts, mound(-w * 0.1, d * 0.16, w * 0.56 + 0.3, h, d * 0.55 + 0.5), mound(w * 0.24, -d * 0.2, w * 0.36 + 0.3, h * 0.75, d * 0.5 + 0.6)];
+}

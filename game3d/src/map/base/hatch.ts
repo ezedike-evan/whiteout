@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { G, OUTLINE, mergeParts, staticMesh, type StaticPart } from "../../render/toon";
 import { COLOR } from "../../config";
+import { SCREEN_TO_BUFFER } from "../../render/look";
 import { HATCH } from "./layout";
 
 export const CURB = 0.8;
@@ -59,6 +60,7 @@ export function createHatch(gy: number) {
         col = mix(col * 1.2, vec3(0.04, 0.05, 0.12), smoothstep(0.0, 0.9, depth));
         if (t == ty) col = mix(vec3(0.04,0.05,0.1), vec3(1.0, 0.82, 0.4), 0.55 * uOpen);
         gl_FragColor = vec4(col, 1.0);
+        ${SCREEN_TO_BUFFER}
       }`
       .replace(/HX_C/g, HATCH.x.toFixed(2))
       .replace(/HZ_C/g, HATCH.z.toFixed(2))

@@ -61,8 +61,13 @@ export const ruleIntel: IntelPlanner = ({ me, clan, before, now, home }) => {
     const attacks = was ? n.marches - was.marches : 0;
     const clanHolds = !!n.holder && ours.has(n.holder);
     if (!clanHolds) {
+      // Nobody holds it now: the clan left it, or it was given up. Not a defeat, but worth knowing.
+      if (!n.holder && was?.holder && ours.has(was.holder)) {
+        out.push({ key: n.key, name: n.name, level: 2, text: `${n.name} is no longer in your clan's hands.`, advice: null });
+        continue;
+      }
       // Held by us before, held by someone else now.
-      if (was?.holder && ours.has(was.holder)) out.push({ key: n.key, name: n.name, level: 3, text: `${n.name} fell to ${n.holderName ?? "a stranger"}.`, advice: `Take it back: ${help(n.name).toLowerCase()}` });
+      if (was?.holder && ours.has(was.holder)) out.push({ key: n.key, name: n.name, level: 3, text: `${n.name} fell to ${n.holderName ?? "a stranger"}.`, advice: `Take it back: ${help(n.name).replace(/^./, (c) => c.toLowerCase())}` });
       continue;
     }
     if (attacks > 0 && n.garrison < THIN) out.push({ key: n.key, name: n.name, level: 3, text: `${n.name} was marched on ${attacks} time${attacks === 1 ? "" : "s"} and only ${n.garrison} warriors hold it.`, advice: help(n.name) });

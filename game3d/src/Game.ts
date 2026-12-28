@@ -3,10 +3,12 @@
 // the level art and the HTML overlay.
 
 import * as THREE from "three";
-import { STEP } from "./config";
+import { STEP, VIEW } from "./config";
 import { CamRig } from "./cam/Rig";
 import { projectToScreen, Threats } from "./cam/threats";
 import { fitStage } from "./core/fit";
+import { PHONE } from "./ui/touch/phone";
+import { TouchFight } from "./ui/touch/fight";
 import { keyName, loadBindings, padName, saveBindings, type Bindings, type ButtonAct, type KeyScheme } from "./core/bindings";
 import { Input, sameDev, type Actions, type Dev } from "./core/Input";
 import { clamp } from "./core/math";
@@ -25,6 +27,7 @@ import { jarvis, rank, scoreTarget } from "./sim/Jarvis";
 import { Entities } from "./render/Entities";
 import { FxRender } from "./render/FxRender";
 import { createStage, type Stage } from "./render/stage";
+import { CINE } from "./render/look";
 import { drawShadows, drawTelegraphs, drawVolleyRing } from "./render/Telegraphs";
 import type { CreateUI, HudState, ScreenPt, Settings, UI } from "./ui/contract";
 import { Boss } from "./sim/Boss";
@@ -148,16 +151,23 @@ export class Game {
   private hintKey = "";
   private bossHud = { revealed: false, dead: false, hp: 0, maxHp: 1, broken: false, breakMeter: 0, left: 1 };
   private perf = { on: q.has("fps"), frames: 0, time: 0, fps: 0, ms: 0 };
-  private quality = { auto: !q.has("noauto"), scale: 1, bad: 0, frames: 0, ms: 0 };
+  /** The thumbs' controls, on a phone. */
+  readonly touch: TouchFight | null = null;
+  private quality = { auto: !q.has("noauto"), scale: PHONE ? 0.85 : 1, bad: 0, frames: 0, ms: 0 };
 
   /** How long start-up took, in ms (level art, character models, shader warm-up). */
   readonly bootMs = { level: 0, models: 0, warm: 0 };
 
   constructor(canvas: HTMLCanvasElement, stageEl: HTMLElement, uiRoot: HTMLElement, createLevel: CreateLevel, createUI: CreateUI) {
     this.stage = createStage(canvas);
-    fitStage(stageEl, uiRoot);
-    const { scene, renderer } = this.stage;
+    const { scene } = this.stage;
     const camera = this.rig.camera;
+    // The picture is as wide as the phone; everywhere else it stays 16:9 and this changes nothing.
+    fitStage(stageEl, uiRoot, () => {
+      camera.aspect = VIEW.w / VIEW.h;
+      camera.updateProjectionMatrix();
+      this.stage.resize(this.quality.scale);
+    });
 
     this.input = new Input(canvas);
     this.input.bindings = this.bindings;
@@ -228,6 +238,35 @@ export class Game {
     music.setVolume(this.settings.music);
     this.arena.onBanner = (title, sub, persistent) => this.ui.banner(title, sub, persistent);
 
+    if (PHONE) {
+      // One phone is one player: two share a screen only with controllers in hand.
+      if (this.players === 2) {
+        this.players = 1;
+        this.arena.setCoop(false);
+      }
+      this.touch = new TouchFight({
+        input: this.input,
+        settings: () => this.settings,
+        onSettings: (s) => {
+          this.settings = s;
+          saveSettings(s);
+          music.setVolume(s.music);
+        },
+        resume: () => this.setPaused(false),
+        leave: () => (this.cave ? this.leaveCave() : this.exitToTitle()),
+        after: this.cave ? "Back to the map" : "Fight again",
+        wantsLock: () => this.arena.state === "fight" && !this.arena.lock && this.arena.enemies.some((e) => e.targetable),
+      });
+      // Phones only let sound start from a finished touch.
+      const wake = () => {
+        sfx.unlock();
+        music.unlock();
+      };
+      window.addEventListener("pointerup", wake);
+      // Leaving the page (a call, another app) is a pause.
+      document.addEventListener("visibilitychange", () => document.hidden && this.pausable && this.setPaused(true));
+    }
+
     // The browser took the pointer back (Esc): that is the pause button for mouse players.
     this.input.onUnlock = () => {
       if (this.screen === "play" && !this.paused && this.pausable) this.setPaused(true);
@@ -236,7 +275,7 @@ export class Game {
     this.hud = {
       screen: "title",
       state: "between",
-      device: "kbm",
+      device: this.input.device,
       camMode: this.settings.camMode,
       player: { hp: 1, maxHp: 1, dead: false },
       players: 1,
@@ -268,7 +307,7 @@ export class Game {
     t = performance.now();
     this.rig.update(0, this.arena, 1, this.input, this.settings, this.screen, false, this.arena.fx);
     this.entities.sync(this.arena, 1, 0, 0, false, false);
-    this.entities.prewarm(renderer, scene, camera);
+    this.entities.prewarm(this.stage.warm, camera);
     this.bootMs.warm = Math.round(performance.now() - t);
 
     // The title's 350 ms guard counts from now, when the title can first be seen, and anything
@@ -408,6 +447,12 @@ export class Game {
   private tintForCave(tier: number) {
     const c = new THREE.Color(TIER_COLOR[tier - 1]);
     const { ambient, key, scene } = this.stage;
+    if (CINE) {
+      // The air takes the color, and the sky light a little of it. Tinting the sun turned white fur pink and green.
+      (scene.getObjectByName("sky-light") as THREE.HemisphereLight).color.lerp(c, 0.22);
+      if (scene.fog) (scene.fog as THREE.Fog).color.lerp(c.multiplyScalar(0.35), 0.45);
+      return;
+    }
     ambient.color.lerp(c, 0.4);
     key.color.lerp(c, 0.5);
     if (scene.fog) (scene.fog as THREE.Fog).color.lerp(c, 0.5);
@@ -625,10 +670,14 @@ export class Game {
 
     const renderer = this.stage.renderer;
     renderer.info.reset();
-    renderer.render(this.stage.scene, camera);
+    const eye = camera.position;
+    const p0 = arena.player;
+    this.stage.shadeAround((p0.x + eye.x) / 2, 0, (p0.z + eye.z) / 2 - 3, 24);
+    this.stage.draw(camera);
 
     this.fillHud();
     this.ui.update(real, this.hud);
+    this.touch?.update(this.hud);
     this.account.show(this.screen === "title");
     music.setMood(this.mood());
     music.setPaused(this.paused);
@@ -789,7 +838,7 @@ export class Game {
 
     const ql = this.quality;
     if (!ql.auto || this.screen !== "play" || this.paused || this.debug.freeze || this.debug.speed !== 1) return;
-    if (real > 0.05) return; // a stall (tab switch, shader compile), not a slow GPU
+    if (real > (PHONE ? 0.25 : 0.05)) return; // a stall (tab switch, shader compile), not a slow GPU
     ql.frames++;
     ql.ms += real * 1000;
     if (ql.frames < 90) return;

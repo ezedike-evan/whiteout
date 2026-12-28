@@ -6,8 +6,10 @@
     "namesPackageId": "0x1f039e3e7d836c743e4a8ff178ba18396c419f264bceabeda3eddcfb2cba3efa",
     "namesId": "0xd36fd4042c4662c83bcf015e9d9c309a772006b3292122df6e128b0ac80b6e46",
     "territory": {
-      "packageId": "0x0f5d0c00c7a736f82187c3a8ae95b3177e4a2b4abe7b756fa91237af2e17e9a4",
+      "packageId": "0x51e20a88720f60c752789cc2d41073354e28278e7cb4f1639f7ccb4c13740a65",
+      "originalId": "0x0f5d0c00c7a736f82187c3a8ae95b3177e4a2b4abe7b756fa91237af2e17e9a4",
       "configId": "0xd3b96c1252037afed6f4169683080b53928a45bbae3f7f7f90aa4a3180a3540a",
+      "bookId": "0xca716defc8efccbcd4a29a6c77d0ea9dc3802f8aa7327636892239e946e7d6fc",
       "places": {
         "angel-falls": "0x0b017610edca854b0245338adde616b93849d1af48b74b88cbcadd2cf2a816a4",
         "lake-chad": "0x1704c01a60a16f545f3de76a135f2e77a3ff7fcb5d4a638cafaa07ab8a297c24",

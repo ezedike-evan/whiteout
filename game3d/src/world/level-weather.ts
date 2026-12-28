@@ -9,6 +9,7 @@
 // ember telegraph decals on the ground stay crisp on top of them.
 
 import * as THREE from "three";
+import { SCREEN_TO_BUFFER } from "../render/look";
 import { seeded } from "./level-geo";
 import { BOUNDS } from "./layout";
 
@@ -105,6 +106,7 @@ function createSnow(): { mesh: THREE.Mesh; uTime: { value: number }; dispose(): 
         float a = ( 1.0 - smoothstep( 0.82, 1.0, length( vUv ) ) ) * vAlpha * 0.92;
         if ( a < 0.02 ) discard;
         gl_FragColor = vec4( uColor, a );
+        ${SCREEN_TO_BUFFER}
       }`,
     transparent: true,
     depthWrite: false,

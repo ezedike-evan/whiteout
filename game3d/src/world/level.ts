@@ -13,6 +13,8 @@
 //   level-weather.ts  falling snow, drifting mist
 
 import * as THREE from "three";
+import { CINE, type Surface } from "../render/look";
+import { createCaveDressing } from "./cine-cave";
 import { mergeParts, OUTLINE, outlineMat, type StaticPart, staticMesh } from "../render/toon";
 import { buildGate, createSeal } from "./level-gate";
 import { bakeLight, dropParts, Lumps, Soup } from "./level-geo";
@@ -29,7 +31,9 @@ const BANK_OUTLINE = 0.024;
  * Like staticMesh(), but lit once on the CPU: an unlit fill (cel shading baked into the vertex
  * colors) and the usual ink hull. Same look, a fraction of the per-pixel cost.
  */
-function bakedMesh(parts: StaticPart[], outline: number, material: THREE.Material): THREE.Group {
+function bakedMesh(parts: StaticPart[], outline: number, material: THREE.Material, surface: Surface): THREE.Group {
+  // The cine look lights everything for real: the walls need the sun and the shadows on them.
+  if (CINE) return staticMesh(parts, { outline: false, surface });
   const { fill, hull } = mergeParts(parts);
   bakeLight(fill);
   const group = new THREE.Group();
@@ -77,9 +81,9 @@ export function createLevel(): Level {
   // Pillars, boulders and steps keep the real toon material (they stand in the fight, next to the
   // characters). The walls and the snow banks are lit once and drawn unlit.
   const baked = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const props = staticMesh(propParts, { outline: OUTLINE.prop });
-  const banks = bakedMesh(bankParts, BANK_OUTLINE, baked);
-  const cliffs = bakedMesh(cliffParts, OUTLINE.big, baked);
+  const props = staticMesh(propParts, { outline: OUTLINE.prop, surface: "snowy" });
+  const banks = bakedMesh(bankParts, BANK_OUTLINE, baked, "snowy");
+  const cliffs = bakedMesh(cliffParts, OUTLINE.big, baked, "rock");
   dropParts(propParts);
   dropParts(bankParts);
   dropParts(cliffParts);
@@ -92,6 +96,8 @@ export function createLevel(): Level {
   const backdrop = createBackdrop();
   const sky = createSky();
   const weather = createWeather();
+  const fires = CINE ? createCaveDressing() : null;
+  if (fires) root.add(fires.root);
 
   // Opaque draw order: solid scenery first, then the ground, the far mountains and the sky last,
   // so each only shades the pixels the earlier ones left open.
@@ -107,6 +113,7 @@ export function createLevel(): Level {
       // Everything ambient is a pure function of the clock; the snow box finds the camera in its
       // own vertex shader, so there is nothing to do with dt or the camera here.
       weather.update(time);
+      fires?.update(time);
       sky.setTime(time);
     },
     setGateBurst(k: number) {
@@ -121,6 +128,7 @@ export function createLevel(): Level {
       seal.dispose();
       backdrop.dispose();
       sky.dispose();
+      fires?.dispose();
       weather.dispose();
     },
   };

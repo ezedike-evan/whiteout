@@ -12,7 +12,9 @@
 
 import * as THREE from "three";
 import { SKY } from "../config";
-import { css, rgba, seeded } from "./level-geo";
+import { css, outside, rgba, seeded } from "./level-geo";
+import { CINE } from "../render/look";
+import { toonMat } from "../render/toon";
 import { BOSS_SPAWN, BOUNDS, CUB_START, GATE, PILLARS, PLAYER_START, RIM } from "./layout";
 
 /** Playfield palette (sRGB). */
@@ -305,7 +307,32 @@ export interface Ground {
   dispose(): void;
 }
 
+/** The cine look's floor: dark ice under blown snow. The snow lies thicker toward the walls (stored in the vertex color). */
+function createIceFloor(): Ground {
+  const geo = new THREE.PlaneGeometry(X1 - X0, Z1 - Z0, 48, 32);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2);
+  const p = geo.getAttribute("position");
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const k = Math.max(0, Math.min(1, (outside(p.getX(i), p.getZ(i)) + 6) / 9));
+    col[i * 3] = k * 0.4 - 0.02;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  const mat = toonMat({ vertexColors: true, surface: "ice" });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = "level-ground";
+  return {
+    mesh,
+    dispose() {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
 export function createGround(): Ground {
+  if (CINE) return createIceFloor();
   const canvas = document.createElement("canvas");
   canvas.width = TEX_W;
   canvas.height = TEX_H;

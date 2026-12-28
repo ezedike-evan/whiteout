@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { CAM, TUNE } from "../config";
 import type { Fx } from "../core/Fx";
+import { CINE } from "../render/look";
 import type { Input } from "../core/Input";
 import { angleDiff, approach, clamp, damp, lerp, smoothstep, type Vec } from "../core/math";
 import { Boss } from "../sim/Boss";
@@ -45,6 +46,8 @@ export class CamRig implements ViewLink {
   private titleK = 1;
   private titleA = -Math.PI / 2 + 0.55;
   private kick = 0;
+  /** 0..1: how much a big enemy fills the view, which pulls the camera back and up (cine look). */
+  private crowd = 0;
   private fov: number = CAM.fov;
   private lookIn = { mouseX: 0, mouseY: 0, rateX: 0, rateY: 0, keyX: 0, keyY: 0 };
   private shake = { yaw: 0, pitch: 0 };
@@ -154,6 +157,16 @@ export class CamRig implements ViewLink {
       want = 6.2;
     }
     if (tossing) want *= 1.25;
+    // Something three times Lofi's size at arm's length would be all there is to see: step back and look down on it.
+    let crowd = 0;
+    if (CINE && playing && !coop)
+      for (const e of arena.enemies) {
+        if (e.r < 0.75 || e.dead) continue;
+        const near = clamp((e.r + 5.2 - Math.hypot(e.x - p.x, e.z - p.z)) / 3, 0, 1);
+        crowd = Math.max(crowd, near * (e instanceof Boss ? 1 : 0.5));
+      }
+    this.crowd += (crowd - this.crowd) * damp(crowd > this.crowd ? 3 : 1.4, dt);
+    want *= 1 + 0.75 * this.crowd;
     // Room clear: a slow push-in while time is slowed.
     if (cine && cine.kind === "clear") want *= lerp(1, 0.74, Math.sin(Math.PI * clamp(cine.t / cine.dur, 0, 1)));
 
@@ -173,8 +186,9 @@ export class CamRig implements ViewLink {
 
     const cy = Math.cos(this.yaw);
     const sy = Math.sin(this.yaw);
-    const cp = Math.cos(this.pitch);
-    const sp = Math.sin(this.pitch);
+    const pitch = this.first ? this.pitch : Math.min(CAM.pitchMax, this.pitch + 0.2 * this.crowd);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
 
     // Third-person: pivot above Lofi, pushed to the right shoulder, boom out the back.
     let wantShoulder: number = CAM.shoulder;
@@ -185,7 +199,7 @@ export class CamRig implements ViewLink {
     }
     this.shoulder += (wantShoulder - this.shoulder) * damp(10, dt);
     const pivot = this.v1.set(this.follow.x - sy * this.shoulder, CAM.height + this.follow.y * 0.5, this.follow.z + cy * this.shoulder);
-    const hit = this.cast(pivot, -cy * cp, sp, -sy * cp, want, arena);
+    const hit = this.cast(pivot, -cy * cp, sp, -sy * cp, want);
     this.boom = hit < this.boom ? hit : this.boom + (hit - this.boom) * damp(4, dt);
     const tp = this.v2.set(pivot.x - cy * cp * this.boom, pivot.y + sp * this.boom, pivot.z - sy * cp * this.boom);
     tp.y = Math.max(tp.y, minHeight(tp.x, tp.z));
@@ -199,7 +213,7 @@ export class CamRig implements ViewLink {
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * cam.aspect);
     fx.shakeAngles(hfov, vfov, this.shake);
     if (paused) this.shake.yaw = this.shake.pitch = 0;
-    cam.rotation.set(-this.pitch + this.shake.pitch, -this.yaw - Math.PI / 2 + this.shake.yaw, 0);
+    cam.rotation.set(-lerp(pitch, this.pitch, k) + this.shake.pitch, -this.yaw - Math.PI / 2 + this.shake.yaw, 0);
     if (coop) this.coopPose(dt, arena, alpha);
 
     // ---- scripted poses blended over the gameplay pose ----
@@ -223,10 +237,11 @@ export class CamRig implements ViewLink {
     }
 
     // Entering a cave: a low dolly in from the mouth, rising up to Lofi's shoulder as the first wave is called.
+    // It swings past the side of the pillar that stands behind Lofi, and ends in front of it.
     this.enterK = approach(this.enterK, cine && cine.kind === "enter" ? 1 : 0, dt / (cine ? 0.25 : 0.7));
     if (this.enterK > 0.001) {
       const u = smoothstep(clamp((cine ? cine.t : cine === null ? 1 : 0) / (cine ? cine.dur : 1), 0, 1));
-      this.helper.position.set(px + 2.4 * (1 - u), 0.9 + 2.6 * u, pz + 20 - 11 * u);
+      this.helper.position.set(px + 3.6 - 1.6 * u, 0.9 + 2.2 * u, pz + 20 - 14 * u);
       this.helper.lookAt(px, 1.1 + 0.4 * u, pz - 6 + 2 * u);
       this.helper.rotateY(this.shake.yaw);
       this.helper.rotateX(this.shake.pitch);
@@ -305,11 +320,11 @@ export class CamRig implements ViewLink {
   }
 
   /**
-   * How far the boom can reach from `o` along (dx, dy, dz) before it leaves the pass, hits a pillar,
-   * or would end up inside a big enemy. Colliders are simple: the box and 8 circles of layout.ts,
-   * plus a circle for RIMEJAW and each brute while they stand on the ground.
+   * How far the boom can reach from `o` along (dx, dy, dz) before it leaves the pass or hits a
+   * pillar. Colliders are simple: the box and 8 circles of layout.ts. RIMEJAW and brutes do not
+   * stop it: they turn see-through near the lens instead (setNearFade), so Lofi stays in view.
    */
-  private cast(o: THREE.Vector3, dx: number, dy: number, dz: number, max: number, arena: Arena): number {
+  private cast(o: THREE.Vector3, dx: number, dy: number, dz: number, max: number): number {
     let t = max;
     if (dx > 1e-6) t = Math.min(t, (CAM_BOUNDS.maxX - o.x) / dx);
     else if (dx < -1e-6) t = Math.min(t, (CAM_BOUNDS.minX - o.x) / dx);
@@ -317,14 +332,7 @@ export class CamRig implements ViewLink {
     else if (dz < -1e-6) t = Math.min(t, (CAM_BOUNDS.minZ - o.z) / dz);
     const a = dx * dx + dz * dz;
     if (a > 1e-8) {
-      for (const c of PILLARS) t = this.hitCircle(o, dx, dy, dz, a, c.x, c.z, c.r + 0.35, PILLAR_TOP, t, false);
-      for (const e of arena.enemies) {
-        if (e.y > 0.6 || e.state === "spawn") continue;
-        if (e instanceof Boss) {
-          if (e.bs === "intro") continue;
-          t = this.hitCircle(o, dx, dy, dz, a, e.x, e.z, e.r + 0.95, 4.8, t, true);
-        } else if (e.kind === "brute") t = this.hitCircle(o, dx, dy, dz, a, e.x, e.z, e.r + 0.45, 2.8, t, true);
-      }
+      for (const c of PILLARS) t = this.hitCircle(o, dx, dy, dz, a, c.x, c.z, c.r + 0.35, PILLAR_TOP, t);
     }
     // Keep a little air between the camera and whatever it hit. Nothing hit: the full length.
     return t < max ? Math.max(0.7, t - 0.25) : max;
@@ -332,15 +340,14 @@ export class CamRig implements ViewLink {
 
   /**
    * Shorten the ray at a standing circle of radius R and height `top`. When the ray starts inside
-   * a pillar's margin the pillar is ignored; when it starts inside a body (`solid`) and heads
-   * deeper in, the boom collapses so the camera sits with Lofi instead of inside the body.
+   * the pillar's margin the pillar is ignored.
    */
-  private hitCircle(o: THREE.Vector3, dx: number, dy: number, dz: number, a: number, cx: number, cz: number, R: number, top: number, t: number, solid: boolean): number {
+  private hitCircle(o: THREE.Vector3, dx: number, dy: number, dz: number, a: number, cx: number, cz: number, R: number, top: number, t: number): number {
     const ox = o.x - cx;
     const oz = o.z - cz;
     const cc = ox * ox + oz * oz - R * R;
     const b = ox * dx + oz * dz;
-    if (cc <= 0) return solid && b < 0 && o.y < top ? 0 : t;
+    if (cc <= 0) return t;
     const disc = b * b - a * cc;
     if (disc <= 0) return t;
     const th = (-b - Math.sqrt(disc)) / a;

@@ -53,6 +53,7 @@ const watchdog = () => {
     if (Date.now() - last < 150000) return;
     console.log(`STUCK after "${at}"`);
     for (const [who, p] of [["Ann", ann], ["Ben", ben]]) console.log(who, JSON.stringify(await Promise.race([p.card(), wait(3000).then(() => "(no answer)")])), "errors:", p.b.errors.slice(-3));
+    await Promise.all([ann.b.close(), ben.b.close()]);
     process.exit(2);
   }, 5000);
   return { step: (n) => ((at = n), (last = Date.now())), stop: () => clearInterval(t) };

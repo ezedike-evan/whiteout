@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { COLOR, TUNE, m } from "../../config";
 import { backOut, clamp, cubicOut, damp, lerp, smoothstep } from "../../core/math";
 import type { EnemyView } from "../../sim/views";
-import { G, OUTLINE, Rig, type RigBlueprint, type RigInstance, type V3 } from "../toon";
+import { G, OUTLINE, Rig, setNearFade, type RigBlueprint, type RigInstance, type V3 } from "../toon";
 import {
   alongY,
   disc,
@@ -109,6 +109,7 @@ let blueprint: RigBlueprint | null = null;
 
 function build(): RigBlueprint {
   const rig = new Rig();
+  rig.fur = { color: COLOR.curse, length: 0.12 };
   const skin = lathe(barrel, DEPTH);
   const pt = new THREE.Vector3();
   const nr = new THREE.Vector3();
@@ -216,6 +217,7 @@ export class BruteModel implements Model<EnemyView> {
   constructor(phase = Math.random() * 60) {
     blueprint ??= build();
     this.rig = blueprint.spawn({ outline: OUTLINE.prop });
+    setNearFade(this.rig.toon, 4.2);
     this.root = this.rig.root;
     const b = this.rig.bones;
     this.base = b.root;

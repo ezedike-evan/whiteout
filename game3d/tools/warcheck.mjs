@@ -73,6 +73,7 @@ const ben = await player(9502);
 const dog = setInterval(async () => {
   if (Date.now() - last < 240000) return;
   console.log("STUCK. Ann:", JSON.stringify(await ann.card()), "Ben:", JSON.stringify(await ben.card()));
+  await Promise.all([ann.b.close(), ben.b.close()]);
   process.exit(2);
 }, 5000);
 

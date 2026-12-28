@@ -27,6 +27,9 @@ const provider = () => new BrowserPasskeyProvider("WHITEOUT", { authenticatorSel
 
 const keypairOf = (a: Account) => new PasskeyKeypair(fromBase64(a.publicKey), provider(), a.credentialId ? fromBase64(a.credentialId) : undefined);
 
+/** Sign a plain note with the account's passkey. It moves nothing. */
+export const signNote = async (a: Account, note: Uint8Array) => (await keypairOf(a).signPersonalMessage(note)).signature;
+
 function remember(kp: PasskeyKeypair): Account {
   const id = kp.getCredentialId();
   const a: Account = { publicKey: toBase64(kp.getPublicKey().toRawBytes()), credentialId: id && toBase64(id), address: kp.getPublicKey().toSuiAddress() };

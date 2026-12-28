@@ -2,11 +2,11 @@
 
 import { WARRIORS } from "../../sim/Siege";
 import { loadAccount } from "../../chain/config";
+import type { ClanRoom } from "../../chain/orders";
 import type { BaseState, ClanState } from "../../chain/territory";
+import { PHONE } from "../../ui/touch/phone";
 import { Room } from "../Room";
-import { loadMemory, saveMemory } from "../../chain/intelMemory";
-import { ruleIntel, type Warning } from "../../sim/Intel";
-import { PLACES, placeKey } from "../../world/catalogue";
+import type { Warning } from "../../sim/Intel";
 
 const chain = () => import("../../chain/territory");
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -40,6 +40,8 @@ export class ClanCard {
   /** Jarvis's report on the places the clan holds, or null while he is still looking. */
   private report: Warning[] | null = null;
   private looked = 0;
+  /** The clan's channel on Discord, once it is known. */
+  private room: ClanRoom | null = null;
 
   constructor(ui: HTMLElement) {
     this.el.className = "pl-card";
@@ -74,6 +76,18 @@ export class ClanCard {
     this.loaded = true;
     this.draw();
     void this.jarvis();
+    void this.discord();
+  }
+
+  /** Asking also makes the channel, so a clan has one from the moment it is founded. */
+  private async discord() {
+    const [a, clan] = [loadAccount(), this.clan?.id];
+    this.room = null;
+    if (!a || !clan) return;
+    const room = await import("../../chain/orders").then((o) => o.clanRoom(a.address)).catch(() => null);
+    if (this.clan?.id !== clan) return;
+    this.room = room;
+    this.draw();
   }
 
   /** Jarvis reads the places the clan holds, compares them with what he saw last time, and remembers what he saw now. */
@@ -81,26 +95,16 @@ export class ClanCard {
     const a = loadAccount();
     if (!a || !this.clan || !this.base) return void ((this.report = null), this.draw());
     this.report = null;
-    const c = await chain();
     try {
-      const clan = this.clan.members.map((m) => m.address);
-      const places = await c.readHeldBy([a.address, ...clan]);
-      const now = places.map((p) => ({ key: p.key, name: this.nameOf(p.key), marches: p.marches, holder: p.holder, garrison: p.garrison.reduce((x, y) => x + y, 0), holderName: p.clanName ?? p.holderName }));
-      const before = loadMemory(a.address);
-      const home = this.base.troops.reduce((x, y) => x + y, 0);
-      this.report = ruleIntel({ me: a.address, clan, before, now, home });
-      // Remember what he saw, so the next report is about what happened since.
-      saveMemory(a.address, now.map((n) => ({ key: n.key, name: n.name, marches: n.marches, holder: n.holder })));
-      this.looked = now.length;
+      const { clanNews } = await import("../../chain/clanNews");
+      const { report, places } = await clanNews(a.address, this.base, this.clan);
+      this.report = report;
+      this.looked = places;
     } catch (e) {
       this.report = [];
       console.warn("jarvis:", (e as Error).message);
     }
     this.draw();
-  }
-
-  private nameOf(key: string) {
-    return PLACES.find((p) => placeKey(p[0]) === key)?.[0] ?? key;
   }
 
   private doing(waiting: string, fn: (c: Awaited<ReturnType<typeof chain>>) => Promise<void>) {
@@ -119,12 +123,12 @@ export class ClanCard {
     const a = loadAccount();
     const off = this.card.disabled;
     const btn = (cmd: string, label: string, main = false) => `<button data-cmd="${cmd}" class="${main ? "main" : ""}" ${off}>${label}</button>`;
-    const input = (id: string, hint: string, type = "text") => `<input id="${id}" type="${type}" placeholder="${hint}" style="flex:1;min-width:0;padding:7px 10px;border-radius:12px;border:2px solid #bfd3f3;background:#0d1124;color:#f4f8ff;font:600 15px system-ui" />`;
+    const input = (id: string, hint: string, type = "text") => `<input id="${id}" type="${type}" placeholder="${hint}" style="flex:1;min-width:${type === "number" ? 104 : 0}px;padding:7px 10px;border-radius:12px;border:2px solid #bfd3f3;background:#0d1124;color:#f4f8ff;font:600 15px system-ui" />`;
     const actions: Record<string, () => void> = { close: () => this.close() };
     let html = `<h2>Clan</h2>`;
-    if (!a) html += `<p>Sign in with the panel at the top right first.</p>`;
+    if (!a) html += `<p>${PHONE ? "Close this and tap Sign in, at the top right, first." : "Sign in with the panel at the top right first."}</p>`;
     else if (!this.loaded) html += `<p>Asking the chain...</p>`;
-    else if (!this.base) html += `<p>Set up your base first: drive to any named place and press Enter.</p>`;
+    else if (!this.base) html += `<p>Set up your base first: drive to any named place and open it.</p>`;
     else if (!this.clan) {
       html += `<p>Clans hold places together and send each other troops.</p>
         <div class="row">${input("cname", "Name your clan")}${btn("create", "Found it", true)}</div>
@@ -139,6 +143,11 @@ export class ClanCard {
       html += `<p><b style="color:#ffd166">${esc(clan.name)}</b> · ${clan.members.length} member${clan.members.length === 1 ? "" : "s"}${leader ? " · you lead it" : ""}</p>
         <p>${clan.members.map((m) => esc(m.name ?? `${m.address.slice(0, 8)}...`)).join(", ")}</p>
         <p>Clan code, to share with people you invite: <code style="word-break:break-all;user-select:all">${clan.id}</code></p>`;
+      if (this.room) {
+        const { name, url, inside } = this.room;
+        html += `<p data-room>Your clan has its own Discord channel, <b style="color:#f4f8ff">#${esc(name)}</b>. ${inside ? "Jarvis is there too: write @Jarvis to ask him something." : "Only members see it. Join, send Jarvis <b>/link</b> there once, and it opens for you."}</p><div class="row">${btn("discord", inside ? "Open Discord" : "Join on Discord")}</div>`;
+        actions.discord = () => void window.open(url, "_blank", "noopener");
+      }
       if (leader) {
         html += `<div class="row">${input("cwho", "Invite: player name")}${btn("invite", "Invite")}</div>`;
         actions.invite = () =>
@@ -167,9 +176,12 @@ export class ClanCard {
       else if (!this.report.length) html += `<p>${this.looked ? "All quiet. Nothing has marched on your clan's places since you last looked." : "Your clan holds no places yet. Take one, and Jarvis will watch it for you."}</p>`;
       else html += this.report.map((w) => `<p data-warn="${w.level}" style="border-left:4px solid ${["", "#bfd3f3", "#ffd166", "#ff6b6b"][w.level]};padding-left:9px"><b style="color:#f4f8ff">${esc(w.text)}</b>${w.advice ? `<br>${esc(w.advice)}` : ""}</p>`).join("");
       html += `<div class="row">${btn("leave", "Leave the clan")}</div>`;
-      actions.leave = () => this.doing("Leaving. Check your device...", (c) => c.act(a, "clan-leave", { clan: clan.id }));
+      actions.leave = () => this.doing("Leaving. Check your device...", async (c) => {
+        await c.act(a, "clan-leave", { clan: clan.id });
+        void import("../../chain/orders").then((o) => o.clanRoom(a.address, clan.id)).catch(() => null); // its channel closes for them
+      });
     }
-    html += `${this.card.foot()}<div class="row">${btn("close", "Close (Esc)")}</div>`;
+    html += `${this.card.foot()}<div class="row">${btn("close", PHONE ? "Close" : "Close (Esc)")}</div>`;
     // Keep what was typed while the card redraws.
     const typed = ["cname", "ccode", "cwho", "ccount"].map((id) => [id, this.field(id)] as const);
     this.el.innerHTML = html;

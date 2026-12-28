@@ -334,7 +334,7 @@ export function mergedGroup(parts: StaticPart[], outline = 0.05): THREE.Group {
 }
 let fillMat: THREE.MeshToonMaterial | null = null;
 const hulls = new Map<number, THREE.MeshBasicMaterial>();
-export const sharedFill = () => (fillMat ??= toonMat({ vertexColors: true }));
+export const sharedFill = () => (fillMat ??= toonMat({ vertexColors: true, surface: "built" }));
 export const hullMat = (w: number) => {
   let m = hulls.get(w);
   if (!m) hulls.set(w, (m = outlineMat(w)));

@@ -15,7 +15,7 @@ export interface Deployment {
   namesPackageId?: string;
   namesId?: string;
   /** Bases, troops, places and clans (tools/sui-publish-territory.mjs). */
-  territory?: { packageId: string; configId: string; places: Record<string, string> };
+  territory?: { packageId: string; originalId?: string; configId: string; bookId?: string; places: Record<string, string> };
 }
 
 export const NETWORK: Network = import.meta.env.VITE_SUI_NETWORK === "mainnet" ? "mainnet" : "testnet";

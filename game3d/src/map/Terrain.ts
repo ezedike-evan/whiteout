@@ -7,6 +7,8 @@
 import * as THREE from "three";
 import { COLOR } from "../config";
 import { G, OUTLINE, mergeParts, outlineMat, toonMat, type StaticPart } from "../render/toon";
+import { CINE } from "../render/look";
+import { cineRock, cineSpire, cineTree } from "./cineProps";
 import { fbm, mix, ridged, smooth, stream } from "./noise";
 
 export const MAP = {
@@ -60,9 +62,9 @@ export class Terrain {
     const build = performance.now();
     this.bake();
     this.timing.bake = performance.now() - build;
-    const trees = new PropKit(treeParts(), 0.9);
-    const rocks = new PropKit(rockParts(), 1.0);
-    const spires = new PropKit(spireParts(), 1.0);
+    const trees = new PropKit(CINE ? cineTree() : treeParts(), 0.9);
+    const rocks = new PropKit(CINE ? cineRock() : rockParts(), 1.0);
+    const spires = new PropKit(CINE ? cineSpire() : spireParts(), 1.0);
     for (let cz = 0; cz < CHUNKS; cz++) {
       for (let cx = 0; cx < CHUNKS; cx++) {
         const g = new THREE.Group();
@@ -224,6 +226,13 @@ export class Terrain {
   /** The ground's color at a spot (the scenery tints its marks on the snow from it). */
   colorAt(x: number, z: number, h: number, n: THREE.Vector3, out: THREE.Color): THREE.Color {
     const slope = 1 - n.y; // 0 flat, 1 vertical
+    if (CINE) {
+      // The surface shader draws drifts and rock; this only says what lies where.
+      const l = this.lakeAt(x, z);
+      out.setRGB(0.8, 0.84, 0.92).lerp(PAL.hollow, smooth(0.62, 0.4, fbm(x / 70, z / 70, this.seed + 2, 3)) * 0.35);
+      if (l > 0.02) out.lerp(PAL.iceDeep, smooth(0.25, 0.75, l) * 0.85);
+      return out;
+    }
     const lake = this.lakeAt(x, z);
     const d = Math.hypot(x, z);
     // Snow in three flat tones: sunlit snow, shaded snow, deep hollows. Banded so it reads as cel shading.
@@ -409,7 +418,7 @@ interface Placement {
 
 let groundMaterial: THREE.MeshToonMaterial | null = null;
 function groundMat(): THREE.MeshToonMaterial {
-  groundMaterial ??= toonMat({ vertexColors: true });
+  groundMaterial ??= toonMat({ vertexColors: true, surface: "snow" });
   return groundMaterial;
 }
 
@@ -455,7 +464,7 @@ function spireParts(): StaticPart[] {
 class PropKit {
   private fill: THREE.BufferGeometry;
   private hull: THREE.BufferGeometry | null;
-  private fillMat = toonMat({ vertexColors: true });
+  private fillMat = toonMat({ vertexColors: true, surface: "snowy" });
   private hullMat = outlineMat(OUTLINE.prop);
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();

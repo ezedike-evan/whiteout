@@ -1,0 +1,114 @@
+/* Jarvis's voice. Colors and safe margins come from touch.css (.jv shares its set). */
+.jv { position: fixed; z-index: 18; overflow: hidden; pointer-events: none; font-size: 17px; }
+.jv[hidden] { display: none; }
+.jv button, .jv input, .jv .side, .jv .offer { pointer-events: auto; }
+.jv .j svg { display: block; width: 100%; }
+.jv .core { transform-origin: 32px 36px; animation: jv-glow 3s ease-in-out infinite; }
+.jv.think .core { animation-duration: 0.7s; }
+@keyframes jv-glow { 50% { transform: scale(1.18); filter: brightness(1.35); } }
+
+.jv .ic { display: grid; place-items: center; flex: none; width: 48px; height: 48px; padding: 0; border-radius: 11px; background: rgb(214 228 255 / 0.12); transition: background 0.15s, transform 0.1s; }
+.jv .ic svg { width: 22px; }
+.jv .ic.wide { width: auto; padding: 0 16px; font-size: 17px; }
+.jv .asks { display: flex; gap: 8px; }
+.jv .asks button { min-height: 48px; padding: 0 16px; border-radius: 11px; background: rgb(214 228 255 / 0.1); box-shadow: inset 0 0 0 1.5px var(--hair); font-size: 17px; white-space: nowrap; transition: background 0.15s, transform 0.1s; }
+.jv .asks .lit { background: var(--brass); color: var(--ink); box-shadow: none; font-weight: 700; }
+.jv button:hover { background-color: rgb(214 228 255 / 0.2); }
+.jv .asks .lit:hover, .jv .btn.y:hover { background-color: #efcb80; }
+.jv button:active { transform: scale(0.97); }
+.jv form { display: flex; gap: 8px; }
+.jv form input { flex: 1; min-width: 0; height: 48px; margin: 0; padding: 0 14px; border: 0; border-radius: 11px; background: rgb(3 6 14 / 0.65); box-shadow: inset 0 0 0 1.5px var(--hair); color: var(--snow); font: inherit; font-weight: 500; user-select: text; -webkit-user-select: text; }
+.jv form input::placeholder { color: #93a5c6; }
+.jv form .ic, .jv form .ic:hover { background: var(--snow); color: var(--ink); }
+
+.jv .offer { padding: 12px 14px; border-radius: 13px; background: rgb(3 6 14 / 0.78); box-shadow: inset 0 0 0 1.5px var(--brass); }
+.jv .offer h3 { margin: 0; font: inherit; font-size: 21px; font-weight: 700; line-height: 1.1; text-wrap: balance; }
+.jv .vs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 9px 0 10px; color: var(--mist); font-size: 16px; }
+.jv .vs div { display: flex; align-items: center; gap: 7px; line-height: 1.15; }
+.jv .vs svg { flex: none; width: 20px; color: var(--ice); }
+.jv .vs .foe svg { color: var(--red); }
+.jv .vs b { color: var(--snow); font-size: 20px; font-weight: 700; }
+.jv .offer .row { display: flex; gap: 6px; align-items: center; min-height: 48px; }
+.jv .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 11px; font-size: 18px; white-space: nowrap; transition: transform 0.1s, background 0.15s; }
+.jv .btn svg { width: 22px; }
+.jv .btn.y { background: var(--brass); color: var(--ink); font-weight: 700; }
+.jv .btn.n { color: var(--mist); }
+.jv .over { color: var(--mist); font-size: 16px; font-weight: 500; }
+.jv .over:empty { display: none; }
+.jv .mem { display: inline-flex; align-items: center; gap: 6px; color: var(--ice); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.jv .mem svg { flex: none; width: 17px; }
+.jv .dots i { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--ice); animation: jv-dot 1s infinite; }
+.jv .dots i:nth-child(2) { animation-delay: 0.15s; }
+.jv .dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes jv-dot { 50% { opacity: 0.25; } }
+
+/* he speaks across the bottom */
+.jv .tools { position: absolute; right: var(--r); top: var(--t); display: flex; gap: 8px; }
+.jv .tools .ic { background: var(--deep); }
+.jv .low { position: absolute; inset: auto 0 0 0; padding: 54px var(--r) var(--b) var(--l); background: linear-gradient(transparent, rgb(9 13 24 / 0.72) 30%, rgb(9 13 24 / 0.94)); }
+.jv .box { display: flex; gap: 18px; align-items: flex-end; max-width: 1080px; margin: 0 auto; }
+.jv .low .j { flex: none; width: 92px; filter: drop-shadow(0 6px 18px rgb(169 207 234 / 0.35)); }
+.jv .say { flex: 1; min-width: 0; }
+.jv .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-bottom: 2px; color: var(--ice); font-size: 16px; }
+.jv .you { color: var(--mist); font-weight: 500; }
+.jv .see { min-height: 44px; margin: -11px 0; padding: 0 4px; color: var(--brass); font-size: 16px; text-decoration: underline; text-underline-offset: 3px; }
+.jv .line { max-width: 34em; min-height: 58px; max-height: 40vh; overflow: auto; font-size: 23px; line-height: 1.24; text-wrap: pretty; }
+.jv .line span:not(.mem):not(.dots) { opacity: 0; }
+.jv .line span.said { opacity: 1 !important; transition: opacity 0.18s; }
+.jv .low .asks { flex-wrap: wrap; margin-top: 11px; }
+.jv .low form { max-width: 480px; margin-top: 11px; }
+.jv .low .offer { flex: none; width: 296px; }
+.jv .low .over { margin-top: 8px; }
+
+/* the whole conversation, at the side */
+.jv .side { position: absolute; right: 0; top: 0; bottom: 0; width: min(var(--w), 100%); display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 10px; padding: var(--t) var(--r) var(--b) 16px; background: rgb(9 13 24 / 0.9); box-shadow: -1px 0 0 var(--hair); }
+.jv.look-map .side { background: var(--ink); }
+.jv header { display: flex; align-items: center; gap: 10px; }
+.jv header .j { width: 34px; }
+.jv h2 { flex: 1; margin: 0; font: inherit; font-size: 24px; font-weight: 700; line-height: 1; }
+.jv .log { display: flex; flex-direction: column; gap: 11px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; pointer-events: auto; }
+.jv .log > * { flex: none; }
+.jv .q { align-self: flex-end; max-width: 82%; padding: 7px 13px; border-radius: 13px 13px 3px 13px; background: rgb(214 228 255 / 0.16); }
+.jv .a { max-width: 96%; font-size: 18px; font-weight: 500; line-height: 1.32; text-wrap: pretty; }
+.jv .a.none, .jv .a.bad { color: var(--mist); }
+.jv .a > .mem { display: flex; margin-top: 5px; }
+.jv .side .asks { overflow-x: auto; margin-right: calc(var(--r) * -1); padding-right: var(--r); scrollbar-width: none; }
+
+/* what he may do by himself */
+.jv .ord { gap: 12px; font-size: 17px; }
+.jv .ord h3 { margin: 0; font: inherit; font-size: 23px; font-weight: 700; line-height: 1.12; text-wrap: balance; }
+.jv .ord h4 { margin: 4px 0 -6px; font: inherit; color: var(--mist); }
+.jv .ord p { margin: 0; color: var(--mist); font-weight: 500; line-height: 1.34; text-wrap: pretty; }
+.jv .ord b { color: var(--snow); font-weight: 700; }
+.jv .ord .told { color: var(--ice); }
+.jv .ord .row { display: flex; gap: 6px; position: sticky; bottom: 0; }
+.jv .btn.g { background: rgb(214 228 255 / 0.12); }
+.jv .choose { display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: center; }
+.jv .choose div { display: flex; border-radius: 10px; overflow: hidden; background: rgb(214 228 255 / 0.1); }
+.jv .choose button { flex: 1; min-height: 44px; color: var(--mist); font-size: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.jv .choose [aria-checked="true"] { background: var(--snow); color: var(--ink); font-weight: 700; }
+.jv .ord ul { margin: 0; padding: 0; list-style: none; }
+.jv .ord li { display: flex; gap: 5px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--hair); }
+.jv .ord li small { margin-left: auto; color: var(--mist); font-size: 15px; }
+.jv .dc { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-height: 48px; padding-top: 8px; border-top: 1px solid var(--hair); color: var(--mist); line-height: 1.25; }
+
+@media (max-height: 420px) {
+  .jv .ord { gap: 9px; }
+  .jv .side { gap: 7px; }
+  .jv .side .offer { padding: 9px 12px; }
+  .jv .side .vs { margin: 5px 0 6px; }
+  .jv .side .log { gap: 7px; }
+  .jv .side .a { font-size: 17px; line-height: 1.26; }
+  .jv .line { font-size: 21px; min-height: 52px; max-height: 34vh; }
+}
+@media (max-height: 365px) { .jv .ord .about { order: 9; } }
+@media (orientation: portrait) and (max-width: 760px) {
+  .jv .side { top: 24%; width: 100%; border-radius: 18px 18px 0 0; }
+  .jv.look-map .side { top: 45%; }
+  .jv .box { flex-direction: column; align-items: stretch; }
+  .jv .low .j { width: 72px; }
+  .jv .low .offer { width: auto; }
+}
+
+/* while he talks, the map's own words step aside */
+.talking .mh, .talking .mp, .talking .pl-prompt, .talking .pl-sign, .talking .wa:not(.card), .talking .bv .ptr, .talking .tc-turn { display: none !important; }

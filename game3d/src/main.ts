@@ -16,6 +16,11 @@ async function boot() {
   // The game and the landing page are loaded apart, so neither pays for the other.
   if (!GAME_KEYS.some((key) => q.has(key))) return (await import("./landing/page")).startLanding();
   const { Game, webglWorks } = await import("./Game");
+  if ((await import("./render/look")).CINE) {
+    await import("./ui/cine");
+    document.documentElement.classList.add("cine");
+    await document.fonts.load('600 40px "Barlow Condensed"').catch(() => {});
+  }
   if (!webglWorks()) throw new Error("no WebGL2");
   const canvas = document.getElementById("view") as HTMLCanvasElement;
   const stage = document.getElementById("stage") as HTMLElement;
@@ -27,7 +32,7 @@ async function boot() {
     // Building the mountains takes a couple of seconds: show a line first, so the page is not blank.
     const note = document.createElement("div");
     note.textContent = "Raising the mountains…";
-    note.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;font:30px 'Lilita One',system-ui;color:#f4f8ff;letter-spacing:.04em";
+    note.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;font:30px var(--game-font,'Lilita One'),system-ui;color:#f4f8ff;letter-spacing:.04em";
     ui.append(note);
     await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 20)));
     const { MapView } = await import("./map/MapView");

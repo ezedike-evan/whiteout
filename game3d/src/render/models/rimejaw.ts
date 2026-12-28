@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { COLOR, TUNE } from "../../config";
 import { cubicOut, damp, lerp, smoothstep } from "../../core/math";
 import type { BossView } from "../../sim/views";
-import { G, OUTLINE, Rig, type RigBlueprint, type RigInstance, type V3 } from "../toon";
+import { G, OUTLINE, Rig, setNearFade, type RigBlueprint, type RigInstance, type V3 } from "../toon";
 import { alongY, disc, ellipsoid, frame, kick, patch, place, ribbon, sat, span, type P2, type Surface } from "./curse-parts";
 import {
   airTime,
@@ -109,6 +109,7 @@ let blueprint: RigBlueprint | null = null;
 
 function build(): RigBlueprint {
   const rig = new Rig();
+  rig.fur = { color: COLOR.curse, length: 0.2 };
   const pt = new THREE.Vector3();
   const nr = new THREE.Vector3();
   /** A point on a surface, raised by `lift` along the normal (which is left in `nr`). */
@@ -448,6 +449,7 @@ export class RimejawModel implements Model<BossView> {
   constructor(private liftScale = 1.6) {
     blueprint ??= build();
     this.rig = blueprint.spawn({ outline: OUTLINE.prop });
+    setNearFade(this.rig.toon, 4.6);
     this.root = this.rig.root;
     const b = this.rig.bones;
     this.base = b.root;

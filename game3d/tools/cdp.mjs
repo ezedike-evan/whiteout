@@ -165,6 +165,9 @@ export async function launch(o = {}) {
   };
 
   const goto = async (url) => {
+    // WHITEOUT_LOOK=cine runs any check in that look, whatever address it opens.
+    const look = process.env.WHITEOUT_LOOK;
+    if (look && url.startsWith("http://localhost") && !/[?&]look=/.test(url)) url += (url.includes("?") ? "&" : "?") + `look=${look}`;
     await send("Page.navigate", { url });
   };
 

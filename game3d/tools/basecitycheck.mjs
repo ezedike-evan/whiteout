@@ -129,7 +129,7 @@ try {
     ["record", "hold", () => `map.base.open("record", true)`, [/RECORD CHAMBER/, /Caves cleared/, /Soldiers lost/, /14/, /900/]],
     ["commander", "hold", () => `map.base.open("commander", true)`, [/COMMANDER HALL/, /Marksman/]],
     ["tavern", "surface", () => `map.base.go("surface", "tavern", true)`, [/TAVERN/, /CIDER APPLES \d+ OF 100/, /30 soldiers drink about 3\.3 a minute/, /Morale is fine/, /SEND SCOUTS FOR SUPPLIES/, /Tavern size/]],
-    ["tower", "surface", () => `map.base.go("surface", "tower", true)`, [/SCOUT TOWER/, /JARVIS SUGGESTS/, /Send \d+ troops to a tier [12] cave\. Win chance \d+%/, /SEND/, /NOT NOW/, /Let Jarvis decide/, /rule-based for now/]],
+    ["tower", "surface", () => `map.base.go("surface", "tower", true)`, [/SCOUT TOWER/, /JARVIS SUGGESTS/, /Send \d+ troops to a tier [12] cave\. Win chance \d+%/, /SEND/, /NOT NOW/, /Let Jarvis decide/, /goes by these fixed rules/]],
     ["parade", "surface", () => `map.base.go("surface", "parade", true)`, [/PARADE GROUND/, /30 TROOPS/]],
   ];
   let bad = [];

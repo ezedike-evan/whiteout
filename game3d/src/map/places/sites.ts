@@ -1,6 +1,8 @@
 // Where the named place stands: one stage on the map, which shows whichever of the world's places you travelled to. Worked out from the land itself (same seed, same spots), before the caves are
 // raised, so neither sits on the other.
 
+import type { Color, Vector3 } from "three";
+
 /** A place's key on the server and in deployments.json: its name as a word (src/world/catalogue.ts `placeKey`). */
 export type PlaceKey = string;
 
@@ -21,6 +23,8 @@ export interface SiteLand {
   edgeAt(x: number, z: number): number;
   onRoad(x: number, z: number): boolean;
   solidsNear(x: number, z: number, r: number, out: number[]): void;
+  /** The color of the ground, when the land can tell. */
+  colorAt?(x: number, z: number, h: number, n: Vector3, out: Color): Color;
 }
 
 /** Nothing else stands closer than this: no cave, no tree. */

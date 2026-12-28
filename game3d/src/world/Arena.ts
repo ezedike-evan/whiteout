@@ -14,7 +14,11 @@ import { Cub } from "../sim/Cub";
 import { Enemy, type EnemyKind } from "../sim/Enemy";
 import { Player } from "../sim/Player";
 import type { HitSource, Obstacle, Rumbler, Strike, World } from "../sim/World";
+import { PHONE } from "../ui/touch/phone";
 import { BOSS_SPAWN, BOUNDS, CUB_START, PILLARS, PLAYER_START } from "./layout";
+
+/** How to go on, under an end banner. A phone has a button for it on the screen. */
+const press = (then: string) => (PHONE ? "" : `Press A / Enter ${then}`);
 
 export interface Shard {
   x: number;
@@ -502,7 +506,7 @@ export class Arena implements World {
       }
       this.state = "won";
       this.focusT = 0;
-      this.after(0.9, () => this.banner(this.bosses.length > 1 ? `${BOSS_NAME}S FALL` : `${BOSS_NAME} FALLS`, this.cave ? "Press A / Enter to go back to the map" : "The pass is open. Press A / Enter to go again", true));
+      this.after(0.9, () => this.banner(this.bosses.length > 1 ? `${BOSS_NAME}S FALL` : `${BOSS_NAME} FALLS`, this.cave ? press("to go back to the map") : `The pass is open. ${press("to go again")}`, true));
       return;
     }
     if (this.pending > 0 || this.enemies.length > 0) return;
@@ -521,7 +525,7 @@ export class Arena implements World {
       this.state = "won";
       this.fx.slowmo(0.25, 1.2);
       sfx.clear();
-      this.after(0.9, () => this.banner(this.cave ? `${this.cave.name.toUpperCase()} CLEARED` : "ROOM CLEAR", "Press A / Enter to go back to the map", true));
+      this.after(0.9, () => this.banner(this.cave ? `${this.cave.name.toUpperCase()} CLEARED` : "ROOM CLEAR", press("to go back to the map"), true));
     } else {
       // Last wave down: a breath, then the ground starts shaking.
       this.fx.slowmo(0.2, 1.2);
@@ -900,7 +904,7 @@ export class Arena implements World {
   private onLose() {
     this.state = "lost";
     this.fx.slowmo(0.25, 1.4);
-    this.banner(this.coop ? "BOTH LOFIS ARE DOWN" : "LOFI IS DOWN", this.cave ? "Press A / Enter to go back to the map" : "Press A / Enter to try again", true);
+    this.banner(this.coop ? "BOTH LOFIS ARE DOWN" : "LOFI IS DOWN", this.cave ? press("to go back to the map") : press("to try again"), true);
   }
 
   // ---------------------------------------------------------------- loop

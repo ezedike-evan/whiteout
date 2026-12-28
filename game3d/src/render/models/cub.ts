@@ -76,6 +76,7 @@ let blueprint: RigBlueprint | null = null;
 
 function build(): RigBlueprint {
   const rig = new Rig();
+  rig.fur = { color: COLOR.snow, length: 0.036 };
   rig.bone("body", "root", [0, 0.27, 0]);
   rig.bone("torso", "body", BODY.c);
   rig.bone("tail", "body", [0, 0.17, -0.15]);

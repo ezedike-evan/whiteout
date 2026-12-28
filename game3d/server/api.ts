@@ -6,6 +6,10 @@
 //   POST /api/save             pay the fee to back up a player's base on their Lofi
 //   POST /api/territory        pay the fee for a Base, training, marching, garrison and clan actions (server/territory.ts)
 //   POST /api/territory/fight  replay a fight for a named place and sign who won and who died
+//   POST /api/jarvis           ask the adviser (server/jarvis.ts); GET says whether he is awake
+//   POST /api/discord          a command from Discord (server/discord.ts); /link and /linked tie it to a player
+//   POST /api/discord/heard    someone wrote to @Jarvis (sent by server/listen.mjs)
+//   POST /api/discord/clan     the channel of the player's clan, made if there is none (server/rooms.ts)
 //   GET  /api/checkout         is buying open, and at what price
 //   POST /api/checkout         start a card payment for a Commander (Stripe Checkout)
 //   POST /api/stripe-webhook   Stripe says it was paid: mint the Commander to the buyer
@@ -13,7 +17,8 @@
 // Two rules hold everywhere: it never signs a transaction a browser built (it builds each one itself from checked
 // values), and a result it signs is one it worked out, not one it was told.
 //
-// Environment: SUI_SPONSOR_KEY (fee wallet: pays fees, signs results, may mint paid Commanders; no other rights),
+// Environment: SUI_SPONSOR_KEY (fee wallet: pays fees, signs results, may mint paid Commanders, and is
+// the agent that players name in standing orders; no other rights),
 // VITE_SUI_NETWORK, and for card payments STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_CENTS.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -29,12 +34,17 @@ import { yetiMessage, yetisOf } from "../src/chain/yetis";
 import { caveSpec } from "../src/sim/CaveSpec";
 import { buffsOf, yetiPower, type YetiProof } from "../src/sim/Commander";
 import { decode, FRAME, MAX_TICKS, replay, RULES, validSetup, type RunSetup } from "../src/sim/Replay";
+import { discord, heard, link, linked } from "./discord";
+import { discordOpen } from "./discordApi";
+import { jarvis, jarvisOpen, wake } from "./jarvis";
+import { clanRoom } from "./rooms";
+import { noStore, type Host } from "./store";
 import { credit, siege, territory, type TerritoryBody } from "./territory";
 
 type Env = Record<string, string | undefined>;
 type Network = "testnet" | "mainnet";
 export interface Deployment {
-  territory?: { packageId: string; configId: string; places: Record<string, string> };
+  territory?: { packageId: string; originalId?: string; configId: string; bookId?: string; places: Record<string, string> };
   packageId: string;
   collectionId: string;
   recordsId: string;
@@ -50,7 +60,7 @@ const networkOf = (env: Env): Network => (env.VITE_SUI_NETWORK === "mainnet" ? "
 export const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 export const fail = (status: number, error: string) => json(status, { error });
 
-function setup(env: Env) {
+export function setup(env: Env) {
   const network = networkOf(env);
   const d = (deployments as Record<Network, Deployment | null>)[network];
   if (!d || !env.SUI_SPONSOR_KEY) return null;
@@ -276,14 +286,21 @@ async function webhook(env: Env, body: string, header: string | null) {
 
 // ------------------------------------------------------------------ routing
 
-export async function handle(req: Request, env: Env): Promise<Response> {
+export async function handle(req: Request, env: Env, host: Host = noStore): Promise<Response> {
   const url = new URL(req.url);
   const route = url.pathname.replace(/^\/api\//, "");
   try {
     if (route === "checkout" && req.method === "GET") return json(200, { cents: setup(env) ? price(env) : null });
+    if (route === "jarvis" && req.method === "GET") {
+      const open = !!setup(env) && jarvisOpen(env);
+      if (open && new URL(req.url).searchParams.has("wake")) await wake(env);
+      return json(200, { open, discord: open && discordOpen(env) });
+    }
     if (req.method !== "POST") return fail(405, "POST only");
     const text = await req.text();
     if (text.length > MAX_TICKS * FRAME * 2 + 4096) return fail(413, "too big");
+    if (route === "discord") return await discord(env, host, setup(env), url.origin, text, req.headers);
+    if (route === "discord/heard") return await heard(env, host, setup(env), url.origin, text, req.headers);
     if (route === "stripe-webhook") return await webhook(env, text, req.headers.get("stripe-signature"));
 
     let body: { address?: unknown; run?: RunBody; save?: unknown; yeti?: YetiProof; name?: unknown } & TerritoryBody;
@@ -303,6 +320,10 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (route === "name") return await setName(c, address, body.name);
     if (route === "record") return await record(c, address, body.run as RunBody, body.save, body.yeti);
     if (route === "save") return await backUp(c, address, body.save);
+    if (route === "jarvis") return await jarvis(c, env, address, body as Parameters<typeof jarvis>[3]);
+    if (route === "discord/link") return await link(c, env, host, address, body);
+    if (route === "discord/linked") return await linked(c, env, host, address, body);
+    if (route === "discord/clan") return await clanRoom(c, env, host, address, (body as { clan?: unknown }).clan);
     if (route === "territory") return await territory(c, address, body);
     if (route === "territory/fight") return await siege(c, address, body.run as RunBody, body.place, body.yeti);
     return fail(404, "no such thing");

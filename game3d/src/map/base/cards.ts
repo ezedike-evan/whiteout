@@ -75,7 +75,7 @@ export function cardHtml(c: CardCtx): string {
   } else if (stp === "vault") {
     title = "VAULT";
     const amounts = [p.loot, p.cash, p.gems];
-    const about = ["buys soldiers and archer training", "from won fights; nothing to spend it on yet", "from tier 3 caves and deeper; nothing to spend them on yet"];
+    const about = ["buys soldiers and archer training", "from won fights; buys trucks", "from tier 3 caves and deeper; nothing to spend them on yet"];
     const banks = `<div class="banks">${BANKS.map((b, i) => `<div class="bank ${b.id}${b.locked ? " locked" : ""}"><span class="d"></span><div>${b.name}<em>${b.locked ? "locked, for a future resource" : about[i]}</em></div><b>${b.locked ? "0" : num(amounts[i])}</b></div>`).join("")}</div>`;
     const runs = p.log.length
       ? `<ul class="runs">${p.log
@@ -114,7 +114,7 @@ export function cardHtml(c: CardCtx): string {
     const run = m.mission;
     const auto = `<label class="sw"><input type="checkbox" data-act="auto"${p.jarvisAuto ? " checked" : ""}><i></i><span>Let Jarvis decide</span></label>
       <div class="sub">When no squad is out and ${SUPPLY_NAME} drop below ${AUTO.stockBelow} or cash is under ${AUTO.cashBelow}, Jarvis sends a trip by himself if the odds are at least ${Math.round(AUTO.chance * 100)}%.</div>
-      <div class="fine">Jarvis is rule-based for now. His planner is written so a language model can take his seat later.</div>`;
+      <div class="fine">For scouting he goes by these fixed rules. For anything else, talk to him: the Jarvis button on the map.</div>`;
     if (run) {
       const tr = m.trip!;
       const lbl = tr.leg === "out" ? "The squad is marching out of the gate." : tr.leg === "away" ? "The squad is in the cave." : "The squad is on the road home.";

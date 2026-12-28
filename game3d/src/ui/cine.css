@@ -1,0 +1,240 @@
+/*
+  The screen furniture of the cine look. Same elements, same places, same jobs as ui.css and the map's own styles:
+  only the dress changes. Condensed type instead of round cartoon letters, thin slanted meters on dark glass instead of
+  ink-ringed pills, and ONE accent (muted gold). Red stays for danger, pale ice for the Cub.
+  Everything here is behind html.cine, so the toon look is untouched.
+*/
+html.cine {
+  --game-font: "Barlow Condensed";
+  --glass: rgb(9 13 24 / 0.62);
+  --hair: rgb(214 228 255 / 0.2);
+  --brass: #e3b965;
+}
+
+/* ---------------------------------------------------------------- the fight */
+.cine .wo {
+  --gold: #e3b965;
+  --danger: #d8404c;
+  --snow: #eef3fb;
+  --ice: #a9cfea;
+  --track: rgb(9 13 24 / 0.55);
+  --idle: rgb(20 28 46 / 0.75);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cine .wo-t {
+  stroke: rgb(6 9 18 / 0.55);
+  stroke-width: 3px;
+}
+.cine .wo-o {
+  text-shadow:
+    0 0 6px rgb(6 9 18 / 0.75),
+    0 3px 4px rgb(6 9 18 / 0.7);
+}
+/* meters: a hairline frame, cut at a slant */
+.cine .wo-bar {
+  padding: 2px;
+  margin: 2px;
+  border-radius: 0;
+  background: var(--hair);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+}
+.cine .wo-bar-track,
+.cine .wo-bar-fill,
+.cine .wo-bar-trail {
+  border-radius: 0;
+}
+.cine .wo-bar-track {
+  background: rgb(9 13 24 / 0.82);
+}
+.cine .wo-bar-trail {
+  background: #b5552f;
+}
+.cine .wo-hp .wo-bar-fill {
+  background: linear-gradient(#ffffff, #c3d2e6);
+}
+.cine .wo-hp.is-low .wo-bar-fill,
+.cine .wo-bosshp .wo-bar-fill {
+  background: linear-gradient(#e2525c, #a3202e);
+}
+.cine .wo-boss.is-broken .wo-bosshp .wo-bar-fill,
+.cine .wo-hp.is-revive .wo-bar-fill {
+  background: linear-gradient(#f0cd83, #b98d3b);
+}
+.cine .wo-cubhp .wo-bar-fill {
+  background: linear-gradient(#c5e2f5, #7fb0d2);
+}
+/* portraits: a dark cut-corner plate */
+.cine .wo-ring {
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(160deg, rgb(58 74 108 / 0.9), rgb(13 18 32 / 0.92));
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+}
+.cine .wo-name-lofi {
+  --fs: 24px;
+  letter-spacing: 0.12em;
+}
+.cine .wo-name-cub {
+  --fs: 19px;
+  letter-spacing: 0.1em;
+}
+.cine .wo-order {
+  --fs: 16px;
+  left: 142px;
+  top: 119px;
+  letter-spacing: 0.1em;
+}
+.cine .wo-hpnum {
+  left: 366px;
+}
+.cine .wo-toss,
+.cine .wo-toss-fill {
+  border-radius: 50%;
+}
+.cine .wo-toss {
+  background: var(--glass);
+}
+.cine .wo-toss-key {
+  font-weight: 700;
+}
+.cine .wo-toss.is-ready .wo-toss-key {
+  animation: none;
+}
+.cine .wo-volley {
+  left: 92px;
+  top: 166px;
+  width: 248px;
+  height: 22px;
+  border: 1px solid var(--hair);
+  border-radius: 0;
+  background: var(--glass);
+}
+.cine .wo-volley-text {
+  font: 600 14px/20px var(--game-font);
+  letter-spacing: 0.14em;
+  text-shadow: none;
+}
+.cine .wo-volley.is-ready {
+  background: var(--gold);
+}
+.cine .wo-wave {
+  --fs: 32px;
+  letter-spacing: 0.08em;
+}
+.cine .wo-left {
+  letter-spacing: 0.06em;
+}
+.cine .wo-combo-n > span {
+  font-weight: 700;
+}
+/* the two quiet lines at the foot of the screen: out of the way of the fight */
+.cine .wo-hint,
+.cine .wo-hint2 {
+  --fs: 16px;
+  letter-spacing: 0.03em;
+}
+.cine .wo-click {
+  /* under the wave count, clear of the fight and of the boss meter */
+  --fs: 15px;
+  left: 1152px;
+  top: 92px;
+  color: var(--snow);
+  letter-spacing: 0.06em;
+}
+.cine .wo-boss-name {
+  --fs: 30px;
+  letter-spacing: 0.2em;
+}
+.cine .wo-break-l {
+  --fs: 15px;
+  letter-spacing: 0.1em;
+}
+.cine .wo-notch {
+  width: 2px;
+  background: rgb(6 9 18 / 0.8);
+}
+.cine .wo-threat > svg {
+  opacity: 0.85;
+  scale: 0.8;
+}
+.cine .wo-banner-t {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+/* ---------------------------------------------------------------- the map and the base */
+.cine .mh {
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+.cine .mh .loot,
+.cine .mh .basebtn,
+.cine .mh .goal,
+.cine .mh .toast,
+.cine .mh .prompt,
+.cine .pl-sign,
+.cine .pl-prompt,
+.cine .pl-card,
+.cine .bv .chip,
+.cine .bv .bar,
+.cine .bv .tag,
+.cine .bv .card {
+  border: 1px solid var(--hair);
+  border-radius: 3px;
+  background: rgb(9 13 24 / 0.78);
+  box-shadow: 0 6px 24px rgb(6 9 18 / 0.35);
+  text-shadow: none;
+}
+.cine .mh .prompt,
+.cine .pl-prompt,
+.cine .mh .toast {
+  border-bottom: 2px solid var(--tier, var(--brass));
+}
+.cine .pl-card,
+.cine .bv .card {
+  background: rgb(9 13 24 / 0.93);
+}
+.cine .bv {
+  --gold: #e3b965;
+  --r: 3px;
+  --line: rgb(214 228 255 / 0.2);
+}
+.cine .mh .loot,
+.cine .mh .goal b,
+.cine .pl-sign b,
+.cine .pl-card h2 {
+  color: var(--brass);
+  font-weight: 600;
+  text-shadow: none;
+}
+.cine .mh .basebtn {
+  color: #eef3fb;
+  text-shadow: none;
+  transition: background 0.2s, color 0.2s;
+}
+.cine .mh .basebtn:hover,
+.cine .bv .tag.spot:hover {
+  background: var(--brass);
+  color: #0b101d;
+}
+.cine .mh .basebtn:active {
+  transform: translateY(1px);
+}
+.cine .mh .basebtn:focus-visible,
+.cine .pl-prompt:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+.cine .bv .bar button,
+.cine .bv .btn,
+.cine .bv .card .act,
+.cine .bv .card .alt {
+  border-width: 1px;
+  border-radius: 2px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.cine .bv .btn {
+  box-shadow: none;
+}

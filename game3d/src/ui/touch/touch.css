@@ -1,0 +1,161 @@
+/*
+  The touch controls: real screen pixels, on their own layer over the picture. Same dress as cine.css: condensed type,
+  dark glass, hairlines, one accent (brass). Buttons are 48 px or more; everything keeps clear of the notch.
+*/
+.tc, .tc-sheet, .tc-turn, .jv {
+  --glass: rgb(9 13 24 / 0.62); --deep: rgb(9 13 24 / 0.9); --hair: rgb(214 228 255 / 0.22);
+  --brass: #e3b965; --snow: #eef3fb; --mist: #b9c8e2; --ice: #a9cfea; --red: #e2525c; --ink: #0a0f1c;
+  --l: max(18px, env(safe-area-inset-left)); --r: max(18px, env(safe-area-inset-right));
+  --t: max(12px, env(safe-area-inset-top)); --b: max(14px, env(safe-area-inset-bottom));
+  color: var(--snow); font: 600 16px/1.35 "Barlow Condensed", system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: 0;
+}
+.tc *, .tc-sheet *, .jv * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+.tc button, .tc-sheet button, .jv button { margin: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.tc { position: fixed; inset: 0; z-index: 12; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tc[hidden], .tc [hidden], .tc-sheet[hidden] { display: none; }
+.tc :focus-visible, .tc-sheet :focus-visible, .jv :focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+
+/* buttons */
+.tc .k { position: absolute; display: grid; place-items: center; padding: 0; border-radius: 50%; background: var(--glass); box-shadow: inset 0 0 0 1.5px var(--hair); pointer-events: auto; touch-action: none; transition: transform 0.09s, background 0.12s, color 0.12s, opacity 0.2s; }
+.tc .k > svg { width: 64%; pointer-events: none; }
+.tc .k.on { transform: scale(0.9); background: var(--snow); color: var(--ink); }
+.tc .k.main { background: rgb(227 185 101 / 0.92); color: var(--ink); box-shadow: inset 0 0 0 2px rgb(255 240 205 / 0.6), 0 6px 18px rgb(9 13 24 / 0.4); }
+.tc .k.main.on { background: #fff; }
+.tc .k > .ring { position: absolute; inset: -3px; width: calc(100% + 6px); transform: rotate(-90deg); }
+.tc .ring circle { fill: none; stroke: var(--brass); stroke-width: 3; stroke-dasharray: 100; }
+.tc .k.wait { color: rgb(238 243 251 / 0.42); }
+.tc .pz { left: auto; right: var(--r) !important; top: var(--t); bottom: auto !important; width: 48px; height: 48px; border-radius: 10px; }
+.tc .pz > svg { width: 50%; }
+
+/* the two halves, and the stick */
+.tc .zone { position: absolute; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
+.tc .zl { left: 0; width: 44%; }
+.tc .zr { right: 0; width: 56%; }
+.tc .st { position: absolute; left: calc(var(--l) + 22px); bottom: calc(var(--b) + 16px); width: 124px; height: 124px; border-radius: 50%; background: rgb(9 13 24 / 0.34); box-shadow: inset 0 0 0 1.5px var(--hair); opacity: 0.75; transition: opacity 0.2s; }
+.tc .st.on { opacity: 1; }
+.tc .st i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: var(--snow); opacity: 0.88; box-shadow: 0 4px 12px rgb(9 13 24 / 0.5); }
+
+/* what the fight says: Lofi and the Cub at the left, the wave at the right */
+.tc .me { position: absolute; left: var(--l); top: var(--t); display: grid; grid-template-columns: 44px auto; gap: 3px 9px; align-items: center; }
+.tc .me svg { width: 44px; grid-row: span 2; }
+.tc .bar { width: 172px; height: 12px; padding: 2px; background: var(--deep); clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.tc .bar i { display: block; height: 100%; background: linear-gradient(#fff, #c3d2e6); transform-origin: 0 0; }
+.tc .bar.low i { background: linear-gradient(#e2525c, #a3202e); }
+.tc .bar.cub { width: 126px; height: 9px; }
+.tc .bar.cub i { background: var(--ice); }
+.tc .bar.cub.down i { background: var(--red); }
+.tc .top { position: absolute; right: calc(var(--r) + 60px); top: var(--t); text-align: right; font-size: 21px; line-height: 1.05; font-weight: 700; text-shadow: 0 2px 4px rgb(6 9 18 / 0.7); }
+.tc .top small { display: block; font-size: 15px; font-weight: 600; color: var(--mist); }
+
+/* layout C: moves that slide in when they are ready */
+.tc .ready { position: absolute; right: calc(var(--r) + 4px); display: flex; align-items: center; gap: 9px; height: 50px; padding: 0 16px 0 12px; border-radius: 12px; background: var(--deep); box-shadow: inset 0 0 0 1.5px var(--brass); font-size: 19px; pointer-events: auto; touch-action: none; transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s, visibility 0s; }
+.tc .ready svg { width: 28px; color: var(--brass); pointer-events: none; }
+.tc .ready.off { transform: translateX(130%); opacity: 0; visibility: hidden; pointer-events: none; transition: transform 0.28s, opacity 0.2s, visibility 0s 0.28s; }
+.tc .ready.on { background: var(--brass); color: var(--ink); }
+.tc .ready.on svg { color: var(--ink); }
+
+/* layout B: what the right half does, until it has been used */
+.tc .tip { position: absolute; right: calc(var(--r) + 76px); bottom: calc(var(--b) + 24px); display: flex; gap: 10px; font-size: 15px; text-shadow: 0 1px 4px var(--ink); transition: opacity 0.5s; }
+.tc .tip span { display: grid; justify-items: center; gap: 6px; width: 78px; text-align: center; line-height: 1.1; }
+.tc .tip b { position: relative; width: 38px; height: 38px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--snow); }
+.tc .tip b.h { background: rgb(238 243 251 / 0.55); }
+.tc .tip b.s::after { content: ""; position: absolute; left: 32px; top: 17px; width: 26px; height: 4px; background: var(--snow); }
+.tc .trail { position: absolute; width: 64px; height: 64px; margin: -32px; border-radius: 50%; box-shadow: inset 0 0 0 3px var(--snow); animation: tc-ring 0.35s ease-out forwards; }
+.tc .trail.big { box-shadow: inset 0 0 0 5px var(--brass); }
+@keyframes tc-ring { from { transform: scale(0.4); } to { transform: scale(1.25); opacity: 0; } }
+
+/* one big answer: start, go on */
+.tc .all { position: absolute; inset: 0; width: 100%; pointer-events: auto; }
+.tc .answer { position: absolute; left: 50%; bottom: calc(var(--b) + 14px); transform: translateX(-50%); min-height: 56px; padding: 0 30px; border-radius: 12px; background: var(--brass); color: var(--ink); font-size: 22px; font-weight: 700; white-space: nowrap; pointer-events: auto; }
+.tc .answer:active, .tc .row button:active, .tc .go button:active, .tc-sheet button:active { transform: scale(0.97); }
+.tc .answer:active { transform: translateX(-50%) scale(0.97); }
+
+/* the drive */
+.tc .row { position: absolute; left: var(--l); top: var(--t); display: flex; gap: 7px; pointer-events: auto; }
+.tc .row.end { left: auto; right: var(--r); }
+.tc .row button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 48px; min-height: 48px; padding: 0 14px; border-radius: 10px; background: var(--deep); font-size: 18px; white-space: nowrap; transition: transform 0.09s; }
+.tc .row button svg { width: 24px; }
+.tc .row .jarvis svg { width: 26px; }
+.tc .next { position: absolute; left: calc(var(--l) + 322px); right: calc(var(--r) + 146px); top: var(--t); min-height: 48px; display: grid; align-content: center; font-size: 17px; line-height: 1.2; text-align: center; text-wrap: balance; text-shadow: 0 1px 5px var(--ink), 0 0 12px rgb(9 13 24 / 0.7); }
+.tc .gold { position: absolute; right: var(--r); top: calc(var(--t) + 54px); color: var(--brass); font-size: 17px; text-shadow: 0 1px 4px var(--ink); }
+.tc .go { position: absolute; right: var(--r); bottom: var(--b); width: 248px; display: grid; gap: 7px; pointer-events: auto; }
+.tc .go button { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; min-height: 52px; padding: 0 14px 0 10px; border-radius: 12px; background: var(--deep); box-shadow: inset 0 0 0 1.5px var(--hair); font-size: 18px; line-height: 1.1; text-align: left; transition: transform 0.09s, background 0.15s, color 0.15s; }
+.tc .go svg { width: 28px; color: var(--tier, var(--brass)); }
+.tc .go span { overflow: hidden; text-overflow: ellipsis; }
+.tc .go small { display: block; color: var(--mist); font-size: 14px; font-weight: 500; }
+.tc .go em { font-style: normal; font-size: 15px; color: var(--mist); }
+.tc .go button[aria-pressed="true"] { background: var(--brass); color: var(--ink); }
+.tc .go button[aria-pressed="true"] * { color: var(--ink); }
+
+/* settings, and the pause menu */
+.tc-sheet { position: fixed; inset: 0; z-index: 22; overflow: auto; display: grid; align-content: safe center; justify-content: center; padding: var(--t) var(--r) var(--b) var(--l); background: rgb(9 13 24 / 0.88); touch-action: pan-y; }
+.tc-sheet .in { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 330px); gap: 18px 34px; align-items: start; }
+.tc-sheet h2 { margin: 0 0 10px; font: inherit; font-size: 26px; font-weight: 700; line-height: 1; }
+.tc-sheet .pick { display: grid; gap: 8px; }
+.tc-sheet .pick button { min-height: 58px; padding: 8px 14px; border-radius: 12px; background: rgb(214 228 255 / 0.08); box-shadow: inset 0 0 0 1.5px var(--hair); font-size: 18px; line-height: 1.15; text-align: left; }
+.tc-sheet .pick small { display: block; margin-top: 2px; color: var(--mist); font-size: 15px; font-weight: 500; }
+.tc-sheet .pick [aria-checked="true"] { background: var(--brass); color: var(--ink); box-shadow: none; }
+.tc-sheet .pick [aria-checked="true"] small { color: rgb(10 15 28 / 0.8); }
+.tc-sheet label, .tc-sheet .two { display: grid; grid-template-columns: 118px 1fr; gap: 12px; align-items: center; min-height: 48px; font-size: 17px; }
+.tc-sheet input[type="range"] { width: 100%; height: 44px; margin: 0; accent-color: var(--brass); touch-action: none; }
+.tc-sheet .two div { display: flex; border-radius: 10px; overflow: hidden; background: rgb(214 228 255 / 0.08); }
+.tc-sheet .two button { flex: 1; min-height: 44px; font-size: 16px; color: var(--mist); }
+.tc-sheet .two [aria-checked="true"] { background: var(--snow); color: var(--ink); }
+.tc-sheet .end { display: flex; gap: 10px; margin-top: 12px; }
+.tc-sheet .end button { flex: 1; min-height: 52px; border-radius: 12px; font-size: 19px; }
+.tc-sheet .end .main { flex: 1.5; background: var(--brass); color: var(--ink); font-weight: 700; }
+.tc-sheet .end .quiet { background: rgb(214 228 255 / 0.1); }
+@media (orientation: portrait) { .tc-sheet .in { grid-template-columns: minmax(0, 380px); } }
+
+/* upright: only for a fight and the drive; the base and the cards work either way */
+.tc-turn { display: none; }
+@media (orientation: portrait) {
+  .phone:not(.upright-ok) .tc-turn { position: fixed; inset: 0; z-index: 14; display: grid; align-content: center; justify-items: center; gap: 14px; background: rgb(9 13 24 / 0.94); font-size: 23px; }
+  .tc-turn svg { width: 84px; color: var(--brass); }
+}
+@media (prefers-reduced-motion: reduce) { .tc *, .tc-sheet *, .jv * { animation: none !important; transition: none !important; } }
+
+/* ---------------------------------------------------------------- what the game's own overlay does on a phone */
+.phone, .phone body { overscroll-behavior: none; }
+.phone #view { touch-action: none; }
+.map-ui { position: fixed; inset: 0; z-index: 13; pointer-events: none; user-select: none; -webkit-user-select: none; }
+/* the round of a wide screen: --vw is the width of the overlay in its own units */
+.phone .wo-hud > .wo-group, .phone .wo-hint, .phone .wo-hint2, .phone .wo-click, .phone .wo-pause, .phone .wo-pick, .phone .wo-best { display: none !important; }
+.phone .wo-cross { left: calc(var(--vw) / 2 - 5px); }
+.phone .wo-boss { left: calc(var(--vw) / 2 - 640px); top: -596px; }
+.phone .wo-banner-t, .phone .wo-banner-s, .phone .wo-toast, .phone .wo-perf { left: calc(var(--vw) / 2); }
+.phone .wo-banner-s { --fs: 30px; }
+.phone .wo-toast { top: 120px; --fs: 30px; }
+.phone .wo-combo-n, .phone .wo-combo-l { left: calc(var(--vw) - 40px); }
+.phone .wo-prompt { --fs: 40px; }
+/* the map's old corner boxes: the touch layer says all of it */
+.phone .mh .goal, .phone .mh .loot, .phone .mh .worldbtn, .phone .mh .clanbtn, .phone .mh .jarvisbtn { display: none; }
+.phone:has(body:not(.base-on)) .mh .basebtn { display: none; }
+.phone .mh { font-size: 20px; }
+.phone .mh .basebtn { right: max(18px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); min-height: 48px; padding: 0 16px; font-size: 18px; }
+.phone .mh .toast { top: 112px; max-width: 60vw; font-size: 19px; text-align: center; }
+.phone .mh .prompt, .phone .pl-prompt { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 8px); box-sizing: border-box; min-height: 54px; padding: 13px 24px; font-size: 21px; line-height: 1.2; }
+.phone .mh .prompt { transform: translateX(-50%); }
+.phone .pl-sign { font-size: 17px; padding: 5px 12px; }
+.phone .mp .mini { left: max(18px, env(safe-area-inset-left)); right: auto; top: calc(max(12px, env(safe-area-inset-top)) + 58px); bottom: auto; width: 96px; height: 96px; }
+.phone[data-pads="c"] .mp .mini { display: none; }
+.phone .pl-card { max-height: calc(100dvh - 20px); width: min(520px, calc(100vw - 24px)); padding: 14px 18px; }
+.phone .pl-card button, .phone .pl-card input, .phone .pl-card select { min-height: 46px; font-size: 17px; }
+.phone .pl-card p { font-size: 15px; }
+.phone .wm { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.phone .wm button.x, .phone .wm button.go { min-height: 46px; }
+.phone .wm input { min-height: 46px; font-size: 16px; }
+.phone .wm aside { display: flex; flex-direction: column; }
+.phone .wm .sel { order: -1; margin: 0 0 14px; }
+.phone .wm aside > p { display: none; }
+.phone .wm .chip { min-height: 36px; font-size: 15px; }
+.phone .wm p { font-size: 15px; }
+.phone .wm .tip { display: none !important; }
+.phone input, .phone select { font-size: 16px !important; }
+.phone .bv .bar button { min-height: 46px; }
+.phone .bv .bar button em { display: none; }
+.phone .bv .bar { max-width: calc(100% - 36px); overflow-x: auto; scrollbar-width: none; bottom: max(8px, env(safe-area-inset-bottom)); }
+.phone .bv .chips { left: max(14px, env(safe-area-inset-left)); }
+.phone .bv .card { left: max(14px, env(safe-area-inset-left)); max-height: calc(100% - 138px); }
+.phone .bv .ptr { opacity: 0; }
+.phone .wa:not(.card) { z-index: 20; }

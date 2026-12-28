@@ -54,7 +54,7 @@ async function json(id: string) {
   return object.json as Record<string, any>;
 }
 
-async function view(fn: string, args: (tx: Transaction) => Parameters<Transaction["moveCall"]>[0]["arguments"]) {
+export async function view(fn: string, args: (tx: Transaction) => Parameters<Transaction["moveCall"]>[0]["arguments"]) {
   const tx = new Transaction();
   tx.setSender(NOBODY);
   tx.moveCall({ target: `${T!.packageId}::${fn}`, arguments: args(tx) });
@@ -114,9 +114,9 @@ export async function readHolders(): Promise<Record<string, string | null>> {
 }
 
 /** Every place held by one of `who` (a player and their clanmates), read in full: for Jarvis's report. */
-export async function readHeldBy(who: string[]): Promise<PlaceState[]> {
+export async function readHeldBy(who: string[], also: string[] = []): Promise<PlaceState[]> {
   const holders = await readHolders();
-  const keys = Object.entries(holders).filter(([, h]) => h && who.includes(h)).map(([k]) => k).slice(0, 24);
+  const keys = Object.entries(holders).filter(([k, h]) => (h && who.includes(h)) || also.includes(k)).map(([k]) => k).slice(0, 24);
   return Promise.all(keys.map((k) => readPlace(k)));
 }
 
@@ -181,11 +181,14 @@ const CALLS = {
   "clan-join": "clan::join",
   "clan-leave": "clan::leave",
   "clan-send": "clan::send_troops",
+  "orders-give": "orders::give",
+  "orders-end": "orders::end",
 } as const;
 
 /** Do one thing with the base or a place; the server builds it, the passkey signs it. */
-export function act(a: Account, action: keyof typeof CALLS, body: { place?: string; force?: number[]; kind?: number; role?: number; count?: number; name?: string; clan?: string; to?: string } = {}) {
-  return send(a, "territory", { action, ...body }, [CALLS[action]]);
+export function act(a: Account, action: keyof typeof CALLS, body: { place?: string; force?: number[]; kind?: number; role?: number; count?: number; name?: string; clan?: string; to?: string; keep?: number; days?: number } = {}) {
+  // At a place the server may first end a march that someone else left unfinished.
+  return send(a, "territory", { action, ...body }, body.place ? [CALLS[action], CALLS.expire] : [CALLS[action]]);
 }
 
 /** The server replays the fight, signs who won and who died, and the passkey puts it on chain. */

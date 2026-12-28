@@ -89,6 +89,7 @@ function build(palette: LofiPalette): RigBlueprint {
   BLUE = palette.trim;
   BLUE_DK = palette.trimDk;
   const rig = new Rig();
+  rig.fur = { color: SNOW, length: 0.05 };
   rig.bone("body", "root", [0, 0.5, 0]);
   rig.bone("torso", "body", BODY.c);
   rig.bone("tail", "body", [0, 0.3, -0.24]);

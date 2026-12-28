@@ -44,12 +44,12 @@ export class Entities {
    * Build one of everything and compile its shaders now, so the first imp or the boss does not
    * cause a hitch when it appears mid-fight.
    */
-  prewarm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+  prewarm(warm: (camera: THREE.Camera) => void, camera: THREE.Camera) {
     const temp: Array<Model<EnemyView> | Model<BossView>> = [this.models.enemy("imp"), this.models.enemy("archer"), this.models.enemy("brute"), this.models.enemy("bomber"), this.models.boss()];
     for (const t of temp) this.group.add(t.root);
     const armsWere = this.arms?.root.visible ?? false;
     if (this.arms) this.arms.root.visible = true;
-    renderer.compile(scene, camera);
+    warm(camera);
     if (this.arms) this.arms.root.visible = armsWere;
     for (const t of temp) {
       this.group.remove(t.root);

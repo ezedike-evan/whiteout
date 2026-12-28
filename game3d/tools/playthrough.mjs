@@ -2,7 +2,7 @@
 // then restart; plus the wave 3 -> boss hand-off on its own, and the lose -> retry path.
 // Waits on game state only, never on wall-clock time.
 //
-//   node tools/playthrough.mjs [--port 9333] [--url http://localhost:5200] [--speed 6]
+//   node tools/playthrough.mjs [--port 9335] [--url http://localhost:5200] [--speed 6]
 //
 // Exits 0 when every check passes and the console stayed clean.
 
@@ -13,7 +13,7 @@ const arg = (name, d) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : d;
 };
-const PORT = Number(arg("port", 9333));
+const PORT = Number(arg("port", 9335));
 const URL = arg("url", "http://localhost:5200");
 const SPEED = Number(arg("speed", 6));
 
@@ -40,6 +40,8 @@ try {
   log("== full run: title -> waves -> boss -> win ==");
   check(await open(""), "page boots, window.game.ready");
   check((await b.evalJs("game.state")) === "title", "starts on the title screen");
+  // The title ignores keys for its first 350 ms (Game.ts), so a key still held from loading does not skip it.
+  await b.evalJs("new Promise((r) => setTimeout(() => r(true), 500))");
   await b.key("Enter", "Enter");
   check(await b.waitFor("game.state !== 'title'", 15000), "Enter leaves the title");
   await installBot(b, { god: true, speed: SPEED });

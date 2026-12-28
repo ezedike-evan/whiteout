@@ -97,7 +97,7 @@ function getKit(): Kit {
   const beacon = new THREE.CylinderGeometry(0.35, 1.1, 1, 10, 1, true);
   beacon.translate(0, 0.5, 0);
   kit = {
-    rock: staticMesh(rockParts()),
+    rock: staticMesh(rockParts(), { surface: "snowy" }),
     marks: [1, 2, 3, 4, 5].map((t) => staticMesh(tierParts(t))),
     beacon,
     beaconMats: [1, 2, 3, 4, 5].map(

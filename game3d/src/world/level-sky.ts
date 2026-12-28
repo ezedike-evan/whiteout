@@ -6,6 +6,8 @@
 
 import * as THREE from "three";
 import { SKY } from "../config";
+import { CINE } from "../render/look";
+import { createCineSky } from "./cine-sky";
 import { seeded } from "./level-geo";
 import { CENTER } from "./layout";
 
@@ -78,6 +80,7 @@ export interface Sky {
 }
 
 export function createSky(): Sky {
+  if (CINE) return createCineSky();
   const ELEV = [-90, -8, -1.5, 1, 4, 8, 13, 20, 30, 44, 60, 76, 90];
   const SEG = 20;
   const pos: number[] = [];
