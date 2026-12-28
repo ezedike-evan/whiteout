@@ -25,3 +25,24 @@ Jarvis's clan intel remembers what he saw in the browser (`game3d/src/chain/inte
 - a server route holds the key and reads and writes one namespace per clan, and checks a player signature on every save so nobody can write fake reports;
 - confirm whether the client is safe in a browser before any browser path;
 - then Seal on top: a member who leaves the clan cannot read new reports.
+
+## Open todos (2026-12-22, parked)
+
+Gameplay
+1. Warrior moves: all 13 fight as ranged, melee or heavy at a set strength. Give crossbowman, medic and siege engineer their own behaviour first.
+2. Two armies: cave fights use the browser convoy, places use on-chain troops. Merge them (big rework, skipped for the deadline).
+3. Place art: one model per kind, one stage on the map. Per-place art, a real land shape and several places at once.
+
+Before mainnet
+4. Starter troops: each new base gets free troops, so fake accounts can farm and funnel them through a clan. Add a cooldown, a cost or an identity tie in the contract.
+5. Troop counts are public on chain although the UI hides them. Real hiding needs Seal or committed garrisons.
+
+Extras
+6. MemWal and Seal for Jarvis memory (see above; needs account credentials in Netlify).
+7. The Black Train (coal and iron).
+8. Language-model Jarvis with MemWal, the chat, acting under standing orders and the Discord commands are built (2026-12-27; see "Talk to Jarvis" in the README). Left: a Discord app and server of our own to connect, and a place to run `server/listen.mjs`.
+
+Checks and submission
+9. ~~Rerun `node tools/mapcheck.mjs` on an idle machine~~ Done 2026-12-27: 89 of 89.
+10. Demo video is made (3:19, see `docs/SUBMISSION.md`); it still has to go on YouTube.
+11. Netlify: `SUI_SPONSOR_KEY` set; fee wallet holds about 1 testnet SUI, top it up before inviting testers. `VITE_SUI_NETWORK=mainnet` only at the mainnet switch.

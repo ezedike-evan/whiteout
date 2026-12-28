@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Jarvis">
+  <rect width="512" height="512" fill="#ffd166"/>
+  <path d="M238 38 L388 156 L410 304 L318 464 L198 464 L102 304 L126 156Z" fill="#bfe0fb"/>
+  <path d="M238 38 L126 156 L102 304 L198 464 L172 318 L178 172Z" fill="#f4f8ff"/>
+  <path d="M238 38 L388 156 L410 304 L318 464 L344 318 L334 172Z" fill="#8fc0ee"/>
+  <path d="M344 318 L410 304 L318 464Z" fill="#5b8fd0"/>
+  <path d="M238 38 L388 156 L410 304 L318 464 L198 464 L102 304 L126 156Z" fill="none" stroke="#14182b" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M256 104 L296 156 L256 208 L216 156Z" fill="#ffd166" stroke="#14182b" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="198" cy="288" r="29" fill="#14182b"/><circle cx="314" cy="288" r="29" fill="#14182b"/>
+  <circle cx="208" cy="277" r="10" fill="#f4f8ff"/><circle cx="324" cy="277" r="10" fill="#f4f8ff"/>
+  <path d="M220 356 Q256 388 292 356" fill="none" stroke="#14182b" stroke-width="16" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
