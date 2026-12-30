@@ -1,0 +1,19 @@
+# Jarvis's ears in Discord (game3d/server/listen.mjs), always on. In Render: New > Blueprint > this repository.
+# It asks for DISCORD_BOT_TOKEN. Then put the address Render gives it into Netlify as LISTENER_URL: the free plan sleeps
+# after 15 minutes without a visit, and the site's five-minute timer (netlify/functions/watch.mjs) keeps it awake.
+services:
+  - type: web
+    name: whiteout-listener
+    runtime: node
+    plan: free
+    rootDir: game3d
+    buildCommand: echo "nothing to install"
+    startCommand: node server/listen.mjs
+    buildFilter:
+      paths:
+        - game3d/server/listen.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DISCORD_BOT_TOKEN
+        sync: false

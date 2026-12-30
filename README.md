@@ -220,7 +220,8 @@ members who tied their Discord name to their base with `/link` see it, and it cl
 clan's news there, looking every five minutes. Ask him anything with `/jarvis` or by writing `@Jarvis`, and move warriors under the
 orders you gave with `/send` or `@Jarvis send 5 troops to Lake Chad`. A leader can have the news in a server of their own too, with
 `/news`. This needs a Discord app and its settings (`game3d/.env.example`, `tools/discord-setup.mjs`), and `@Jarvis` needs
-`server/listen.mjs` running all the time somewhere, because Discord does not send ordinary messages to a website.
+`server/listen.mjs` running all the time somewhere, because Discord does not send ordinary messages to a website. `render.yaml`
+sets it up on Render; its address then goes into Netlify as `LISTENER_URL`, so that the site keeps it awake.
 
 ![Jarvis suggests a march](docs/media/game/jarvis-talk.jpg)
 ![On a phone: the place fight Jarvis suggested](docs/media/game/phone-fight.jpg)

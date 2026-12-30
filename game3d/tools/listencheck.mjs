@@ -17,6 +17,7 @@ const until = async (f, ms = 8000) => {
 const g = await gateway();
 const passed = [];
 let down = 0;
+const PORT = 20000 + (process.pid % 20000);
 const site = createServer((req, res) => {
   let s = "";
   req.on("data", (d) => (s += d));
@@ -29,7 +30,7 @@ const site = createServer((req, res) => {
 });
 await new Promise((r) => site.listen(0, "127.0.0.1", r));
 const start = (token) => {
-  const p = spawn(process.execPath, ["server/listen.mjs"], { env: { ...process.env, DISCORD_BOT_TOKEN: token, SITE: `http://127.0.0.1:${site.address().port}`, DISCORD_GATEWAY: g.url, PORT: "" } });
+  const p = spawn(process.execPath, ["server/listen.mjs"], { env: { ...process.env, DISCORD_BOT_TOKEN: token, SITE: `http://127.0.0.1:${site.address().port}`, DISCORD_GATEWAY: g.url, PORT: String(PORT) } });
   p.out = "";
   p.stdout.on("data", (d) => (p.out += d));
   p.stderr.on("data", (d) => (p.out += d));
@@ -43,6 +44,8 @@ const him = [{ id: "42" }];
 try {
   check(await until(() => ear.out.includes("listening")), "he connects and listens");
   check(g.got.find((m) => m.op === 2).d.intents === (1 | 512 | 4096), "asking only for what needs no special permission");
+  const seen = await fetch(`http://127.0.0.1:${PORT}`).catch(() => null);
+  check(seen?.status === 200 && (await seen.text()) === "listening", "a host that visits him sees that he is up");
   await sleep(100);
   write({ content: "nothing for him" });
   write({ content: "<@42> hello", mentions: him, author: { id: "8", bot: true } });
