@@ -17,7 +17,7 @@
 import { MemWal } from "@mysten-incubation/memwal";
 import { bcs } from "@mysten/sui/bcs";
 import { Transaction } from "@mysten/sui/transactions";
-import { verifyPersonalMessageSignature } from "@mysten/sui/verify";
+import { isValidPersonalMessageSignature } from "@mysten/sui/verify";
 import { jarvisMessage, JARVIS_PASS_MS, type JarvisOffer, type JarvisReply } from "../src/chain/jarvisRules";
 import { ECON } from "../src/sim/Economy";
 import { GUARDS, soldiersOf, WARRIORS } from "../src/sim/Siege";
@@ -361,7 +361,8 @@ export async function jarvis(c: Ctx, env: Env, address: string, body: { ask?: un
 /** The player signs once for a day. Without it anyone could read a clan's walls by naming one of its members. */
 export async function passed(c: Ctx, address: string, until: unknown, pass: unknown) {
   if (typeof until !== "number" || until < Date.now() || until > Date.now() + JARVIS_PASS_MS + 60_000 || typeof pass !== "string") return false;
-  return verifyPersonalMessageSignature(jarvisMessage(address, until), pass, { address, client: c.client }).then(() => true, () => false);
+  // This asks the chain, and throws when it cannot: that must not pass for a wrong signature, or the player signs again for nothing.
+  return isValidPersonalMessageSignature(jarvisMessage(address, until), pass, { address, client: c.client });
 }
 
 /** The talk itself. Whoever calls this has made sure that the question comes from the player. */

@@ -56,7 +56,7 @@ const byPlayer = (address: string) => `discord/player/${address}`;
 
 async function unlink(store: Store, address: string) {
   const old = await store.get<Known>(byPlayer(address));
-  if (old) await store.remove(byUser(old.id));
+  if (old) await Promise.all([store.remove(byUser(old.id)), store.remove(talkKey(old.id))]);
   await store.remove(byPlayer(address));
 }
 
@@ -91,6 +91,33 @@ export async function linked(c: Ctx, env: Env, host: Host, address: string, body
   return json(200, { name: (await host.store.get<Known>(byPlayer(address)))?.name ?? null });
 }
 
+// ---------------------------------------------------------------- what was just said
+
+/** The last few lines with one Discord user, so that "yes, do it" means something. Only their latest talk is kept, and not for long. */
+interface Chat {
+  of: string;
+  /** The channel, or "private" for answers only they see: what was said there must not come up where others read. */
+  where: string;
+  at: number;
+  lines: { role: "user" | "assistant"; content: string }[];
+}
+const CHAT_MS = 30 * 60_000;
+const talkKey = (id: string) => `talk/${id}`;
+
+async function linesOf({ store, user, where }: Talk, address: string): Promise<Chat["lines"]> {
+  const t = await store.get<Chat>(talkKey(user)).catch(() => null);
+  return t && t.of === address && t.where === where && Date.now() - t.at < CHAT_MS ? t.lines : [];
+}
+/** Losing this must never cost the player the answer itself. */
+async function keepLines(talk: Talk, address: string, asked: string, reply: string) {
+  try {
+    const lines: Chat["lines"] = [...(await linesOf(talk, address)), { role: "user", content: asked.slice(0, 400) }, { role: "assistant", content: reply.slice(0, 600) }];
+    await talk.store.set(talkKey(talk.user), { of: address, where: talk.where, at: Date.now(), lines: lines.slice(-6) } satisfies Chat);
+  } catch (e) {
+    console.error("discord talk:", (e as Error).message);
+  }
+}
+
 // ---------------------------------------------------------------- commands
 
 function signedByDiscord(env: Env, text: string, headers: Headers) {
@@ -115,13 +142,18 @@ interface Talk {
   env: Env;
   store: Store;
   site: string;
+  /** The Discord user, and where the talk is (see Chat). */
+  user: string;
+  where: string;
 }
 
-async function answer({ c, env, site }: Talk, address: string, question: string): Promise<Said> {
-  const r = await converse(c, env, address, question.slice(0, 400));
+async function answer(talk: Talk, address: string, question: string): Promise<Said> {
+  const { c, env, site } = talk;
+  const r = await converse(c, env, address, question.slice(0, 400), await linesOf(talk, address));
   const a = (await r.json()) as JarvisReply & { error?: string };
   if (r.status === 409) return say("You have no base yet. Open the game and set one up at any place.", row(open("Open the game", `${site}/?map`)));
   if (!r.ok) return say(r.status === 429 ? "That is a lot of questions. Give me a while." : "I could not get an answer out. Ask me again in a moment.");
+  await keepLines(talk, address, question, `${a.reply}${a.did.length ? ` (${a.did.join(". ")}.)` : ""}`);
   const o = a.offer;
   const n = o ? total(o.force) : 0;
   const ask = !o ? [] : o.action === "reinforce" ? row(button(`Send ${n} to ${infoOf.get(o.key)?.[0]}`.slice(0, 80), `send:${o.key}:${n}`)) : row(open(o.action === "march" ? "March, in the game" : "Do it in the game", `${site}/?map&talk`));
@@ -155,8 +187,8 @@ export async function discord(env: Env, host: Host, c: Ctx | null, site: string,
   const user = i.member?.user ?? i.user;
   const now = (content: string, components: object[] = []) => json(200, { type: 4, data: { ...say(content, components), flags: PRIVATE } });
   if (!c?.d.territory || !store || !user?.id) return now("The game's server is not ready. Try again later.");
-  const talk: Talk = { c, env, store, site };
   const opts: Json = Object.fromEntries((i.data?.options ?? []).map((o: Json) => [o.name, o.value]));
+  const talk: Talk = { c, env, store, site, user: String(user.id), where: opts.share ? String(i.channel_id ?? i.channel?.id ?? "") : "private" };
 
   // Names of places as they are typed.
   if (i.type === 4) {
@@ -263,9 +295,12 @@ export async function heard(env: Env, host: Host, c: Ctx | null, site: string, t
     const address = await store.get<string>(byUser(m.user));
     if (!address) return say(STRANGER);
     if (!asked) return say("Yes? Ask me about your base, your clan or the world, or tell me to send warriors to a place you hold.");
-    const talk: Talk = { c, env, store, site };
+    const talk: Talk = { c, env, store, site, user: m.user, where: m.channel };
     const [, n, place] = SEND.exec(asked) ?? [];
-    return place && find(place) ? dispatch(talk, address, place, Number(n)) : answer(talk, address, asked);
+    if (!place || !find(place)) return answer(talk, address, asked);
+    const said = await dispatch(talk, address, place, Number(n));
+    await keepLines(talk, address, asked, said.content);
+    return said;
   };
   host.later(
     (async () => {
@@ -277,8 +312,16 @@ export async function heard(env: Env, host: Host, c: Ctx | null, site: string, t
   return json(200, { heard: true });
 }
 
-/** Marks of messages answered long ago. A Discord id holds the time it was made. */
+/** Marks of messages answered long ago, and talks that are over. A Discord id holds the time it was made. */
 async function forget(store: Store) {
+  const talks = await store.list("talk/");
+  const from = Math.floor(Math.random() * talks.length);
+  await Promise.all(
+    [...talks.slice(from), ...talks.slice(0, from)].slice(0, 50).map(async (k) => {
+      const t = await store.get<Chat>(k);
+      if (t && Date.now() - t.at > CHAT_MS) await store.remove(k);
+    }),
+  );
   const old = (await store.list("heard/")).filter((k) => Number(BigInt(k.slice(6)) >> 22n) + 1420070400000 < Date.now() - 600_000);
   await Promise.all(old.slice(0, 200).map((k) => store.remove(k)));
 }

@@ -91,6 +91,10 @@ check((await ask("hi", { pass: (await stranger.signPersonalMessage(jarvisMessage
 check((await ask("hi", { until: until + 1000 })).status === 401 && (await ask("hi", { until: 1 })).status === 401, "nor does a changed or expired one");
 check((await ask("x".repeat(401))).status === 400, "a question can be at most 400 letters");
 check((await ask("hi")).status === 409, "he asks a player with no base to make one first");
+const net = globalThis.fetch;
+globalThis.fetch = async () => Promise.reject(new Error("the chain is away"));
+const away = await ask("hi").finally(() => (globalThis.fetch = net));
+check(away.status === 502, "when the chain cannot be read he does not say there is no base", `${away.status} ${away.error}`);
 check(heard.length === 0, "none of those reached the model");
 
 await handle(new Request("http://x/api/jarvis?wake"), env);

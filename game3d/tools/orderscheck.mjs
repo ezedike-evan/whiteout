@@ -226,6 +226,15 @@ try {
       script = [{ content: "Your wall is firm, @everyone." }];
       const talk = await write("how is my wall?");
       check(talk.said?.content === "Your wall is firm, everyone." && talk.said.allowed_mentions.parse.length === 0, "and any question gets his answer", talk.said?.content);
+      const told = () => heard.at(-1).messages.slice(1).map((x) => x.content);
+      script = [{ content: "Then keep it so." }];
+      await write("and now?");
+      check(told().includes("how is my wall?") && told().includes("Your wall is firm, @everyone.") && told().at(-1) === "and now?", "a follow-up reaches him with what was said before", JSON.stringify(told()));
+      script = [{ content: "Hello." }];
+      const elsewhere = calls("POST", /9002\/messages$/).length;
+      g.event("MESSAGE_CREATE", { id: String(++id), channel_id: "9002", guild_id: "600", author: { id: "9007199254740993" }, mentions: [{ id: "42" }], content: "<@42> hi" });
+      for (let i = 0; i < 300 && calls("POST", /9002\/messages$/).length === elsewhere; i++) await sleep(100);
+      check(told().length === 1, "but not in another channel", JSON.stringify(told()));
       const text = JSON.stringify({ id: "1", channel: "9001", user: "9007199254740993", text: "send 1 to x" });
       const mark = createHmac("sha256", "guess").update(`${Date.now()}.${text}`).digest("hex");
       const forged = await handle(new Request("http://site/api/discord/heard", { method: "POST", body: text, headers: { "x-heard-at": String(Date.now()), "x-heard-mark": mark } }), env, host);

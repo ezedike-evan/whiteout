@@ -329,6 +329,8 @@ export async function handle(req: Request, env: Env, host: Host = noStore): Prom
     return fail(404, "no such thing");
   } catch (e) {
     console.error(route, (e as Error).message);
+    // From Jarvis a 409 means "no base yet", and this is not that: his look at the chain failed.
+    if (route === "jarvis") return fail(502, "Jarvis could not look at the chain");
     return fail(409, "the chain turned that down");
   }
 }
